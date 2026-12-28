@@ -8,7 +8,7 @@
  * blog does not use them, and the block parser keeps definitions as raw text.
  *
  * The serializer writes the minimum escaping that still parses back to the
- * same runs. block.js checks that by parsing its own output, and retries
+ * same runs. serialize.js checks that by parsing its output, and retries
  * with stronger escaping when the check fails.
  */
 

@@ -8,8 +8,10 @@
  * so the Markdown and every image land in a single commit. The Contents API
  * would make one commit per file.
  *
- * Nothing here pushes to main. Protect main with a rule that requires a pull
- * request and this token can only ever create branches and PRs.
+ * Nothing here pushes to main or merges. A rule on main that requires a pull
+ * request stops direct pushes, but it does not limit the token to branches:
+ * without required approvals, its permissions should be enough to merge a
+ * pull request through the API.
  */
 
 import { isPostPath, postRef } from '../hugo/post.js';

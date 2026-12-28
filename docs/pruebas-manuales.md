@@ -147,4 +147,4 @@ Usa tu token real en un post de prueba y cierra el PR sin hacer merge al termina
 ## Resto
 
 - [ ] Si recargas justo después de escribir (antes de que diga «borrador guardado»), el navegador avisa antes de salir.
-- [ ] En la consola del navegador no hay errores, tampoco de CSP.
+- [ ] En la consola del navegador no hay errores, tampoco de CSP. El único esperable es el 401 de la prueba del token mal copiado.

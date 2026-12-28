@@ -9,7 +9,7 @@ JavaScript puro con módulos ES. Sin dependencias, sin `package.json`, sin paso 
 | Parte | Estado |
 | --- | --- |
 | Modelo de documento (bloques, marcas inline, deshacer/rehacer) | Hecho y testeado |
-| Markdown ⇄ modelo, con ida y vuelta sin pérdidas | Hecho, probado contra los 23 posts del blog |
+| Markdown ⇄ modelo, con ida y vuelta sin pérdidas | Hecho, probado contra todos los posts reales del blog |
 | Convenciones de Hugo (rutas, front matter, slug, traducciones) | Hecho |
 | Publicación en GitHub (rama + commit único + PR) | Hecho, testeado con una API falsa |
 | Pantalla de publicación: token, comprobaciones contra `main`, plan y PR | Hecho; `preparePublish` y la conexión se testean en Node, la pantalla con una API simulada en el navegador |
@@ -92,7 +92,7 @@ Mientras no tocas un bloque, se vuelve a escribir desde `raw`. Así, abrir un po
 
 Cada bloque escrito desde el modelo se verifica: se vuelve a parsear y tiene que dar exactamente el mismo bloque. Si no lo da, se reintenta escapando más. Algunos casos no se pueden expresar con `**` o `_` según CommonMark, como `**"cita"**palabra`, donde la negrita acaba en puntuación pegada a una letra. En esos casos se escribe la letra vecina como entidad (`&#x70;`), que se ve igual. Es la misma solución que usa remark.
 
-Lo que el editor no sabe editar visualmente se queda como bloque `raw`: tablas, HTML, listas anidadas, citas o elementos de lista con varios párrafos, shortcodes y definiciones de enlaces de referencia. El editor lo mostrará como Markdown en crudo. Ahora mismo ninguno de tus posts tiene bloques así.
+Lo que el editor no sabe editar visualmente se queda como bloque `raw`: tablas, HTML, listas anidadas, citas o elementos de lista con varios párrafos, shortcodes y definiciones de enlaces de referencia. El editor lo muestra como Markdown en crudo, que se puede cambiar a mano. Por ejemplo, una tabla. `node --test tests/corpus.test.js` lista los bloques así que hay en el blog.
 
 ## Ejecutar en local
 
@@ -102,7 +102,7 @@ node serve.js
 
 Abre http://localhost:8000 y pulsa **Abrir post…**. Elige un `index.md` de tu copia del blog y, si quieres ver sus imágenes, selecciónalas en el mismo diálogo. Las imágenes se muestran desde tu disco con URLs `blob:`; no se sube nada. Otro puerto: `PORT=9000 node serve.js`.
 
-También puedes empezar un **Nuevo post**. Se puede editar el texto, pero todavía no se guarda nada: el panel **Markdown**, al final de la página, muestra en vivo lo que se escribiría. La barra de estado dice cuántos bloques tiene el post, cuántos se quedan como Markdown sin editar y si hay cambios respecto al fichero abierto.
+También puedes empezar un **Nuevo post**. Lo que escribes se guarda solo como borrador en este navegador (ver «Borradores»); los ficheros de tu copia del blog no se tocan. El panel **Markdown**, al final de la página, muestra en vivo lo que se publicaría. La barra de estado dice cuántos bloques tiene el post, cuántos se quedan como Markdown sin editar y si hay cambios respecto al fichero abierto.
 
 ### Datos del post
 
@@ -141,7 +141,7 @@ Si cambias de post mientras se convierte una imagen, no se añade a ninguno y la
 
 El botón **Estrecha** del bloque de imagen añade o quita `#narrow` al final de la ruta (`foto.webp#narrow`). Es la norma del blog para fotos verticales y capturas de móvil: se ven centradas y más pequeñas, también en el editor. `#narrow` no forma parte del nombre del fichero.
 
-Las imágenes nuevas se guardan con el borrador hasta que se publiquen (fase 7). Al pegar HTML, sus imágenes no se copian: la barra de estado dice cuántas faltan para que las añadas como imágenes del post.
+Las imágenes nuevas se guardan con el borrador y se suben al publicar el post. Al pegar HTML, sus imágenes no se copian: la barra de estado dice cuántas faltan para que las añadas como imágenes del post.
 
 ### Copiar y pegar
 
@@ -183,7 +183,7 @@ Las pruebas que dependen del navegador están en [`docs/pruebas-manuales.md`](do
 Hace falta un servidor porque los módulos ES no cargan desde `file://`. `serve.js`:
 - escucha solo en `127.0.0.1` y rechaza peticiones con un `Host` que no sea local;
 - sirve únicamente `index.html` y `src/`;
-- envía una Content-Security-Policy estricta: solo scripts y estilos servidos por él, nada inline. Cuando el editor tenga el token, ningún script ajeno podrá leerlo.
+- envía una Content-Security-Policy estricta: solo scripts y estilos servidos por él, nada inline, y conexiones solo con la API de GitHub. Así ningún script ajeno puede leer el token.
 
 El contenido de los posts llega a la página solo como texto (`textContent`, `setAttribute`), nunca con `innerHTML`.
 
@@ -191,7 +191,7 @@ El contenido de los posts llega a la página solo como texto (`textContent`, `se
 
 Desde el editor, con **Publicar…**:
 
-1. **Conectar.** Pega el token (ver «Token» más abajo). Se comprueba contra el repo antes de aceptarlo y el campo se vacía. Vive en la memoria de la pestaña; si marcas «Recordarlo hasta cerrar la pestaña», también en `sessionStorage`. Nunca en `localStorage`.
+1. **Conectar.** Pega el token (ver «Token» más abajo). Se comprueba contra el repo antes de aceptarlo y el campo se vacía. Vive en la memoria de la pestaña; si marcas «Recordarlo hasta cerrar la pestaña», también en `sessionStorage`, que el navegador puede escribir en disco. Nunca en `localStorage`.
 2. **Comprobar.** El editor guarda el borrador, lee los posts de `main` y llama a `preparePublish`, que junta:
    - los errores y avisos de `validatePost` (título, fecha, slug, imágenes, texto alternativo…);
    - los de `checkIdentity` contra los posts de `main` (slug repetido, translationKey repetido, traducción enlazada);
@@ -217,7 +217,7 @@ El borrador recuerda el PR y lo que se envió. En la lista aparece como «public
 Por debajo:
 
 1. El editor crea la rama `post/<idioma>/<slug>` a partir de `main`, o sigue en ella si tiene un PR abierto.
-2. Sube el `index.md` y las imágenes, y borra lo que sobra, en **un solo commit**, usando la API de Git Data.
+2. Sube el `.md` y las imágenes, y borra lo que sobra, en **un solo commit**, usando la API de Git Data.
 3. Abre un PR contra `main` o reutiliza el que ya exista.
 4. Azure Static Web Apps genera la vista previa del PR, y al hacer merge el post queda publicado.
 
@@ -226,7 +226,9 @@ Por debajo:
 Para no hacer commits en `main` por error, `postLocation` decide dónde va un post nuevo:
 - Sin imágenes: `dd/<slug>.md`.
 - Con imágenes: `dd/index.md` (un bundle de Hugo).
-- Si ese día ya hay otro post: `dd/<slug>/index.md`.
+- Si ese día ya hay un `dd/index.md`, o si el nuevo lleva imágenes y ya hay algún `.md` suelto: `dd/<slug>/index.md`.
+
+Dos posts sin imágenes del mismo día van sueltos en la misma carpeta (`dd/a.md` y `dd/b.md`).
 
 El caso del mismo día importa. Si en una carpeta con `index.md` metes otro `.md`, Hugo lo trata como un recurso del bundle y no lo publica, sin avisar.
 
@@ -240,12 +242,14 @@ Un *fine-grained personal access token* con lo mínimo:
 
 **Riesgo:** con ese token se puede crear, cambiar o borrar cualquier fichero del repo en cualquier rama a la que tenga acceso. No puede tocar `.github/workflows` porque no tiene el permiso Workflows.
 
-Para que el daño posible se limite a ramas, crea una regla de rama sobre `main` con estas opciones:
+Una regla de rama sobre `main` evita que se escriba en ella directamente. Usa estas opciones:
 - *Require a pull request before merging*, sin aprobaciones obligatorias (no puedes aprobar tus propios PR).
 - Nadie en la lista de *bypass*.
 - Bloqueo de force push y de borrado.
 
-En el editor, el token debe vivir en memoria o en `sessionStorage`, nunca en `localStorage`. Además, el editor debe ejecutarse en local: cualquier fallo XSS en una página publicada podría leer el token.
+La regla no limita el token a las ramas: como no pide aprobaciones, sus permisos deberían bastar para abrir un PR y mergearlo por la API, es decir, para publicar en la web (según la documentación de GitHub; no se ha probado). Por eso importa que caduque pronto.
+
+En el editor, el token debe vivir en memoria o en `sessionStorage`, nunca en `localStorage`. Con `sessionStorage` («Recordarlo hasta cerrar la pestaña») el navegador puede escribirlo en disco: Chrome lo guarda sin cifrar en el perfil, y puede seguir ahí después de cerrarlo. Además, el editor debe ejecutarse en local: cualquier fallo XSS en una página publicada podría leer el token.
 
 ## Tests
 
@@ -269,13 +273,13 @@ Qué se comprueba:
   - el estilo de la casa es estable;
   - con una edición mínima se puede volver a publicar, y sus imágenes conservan la ruta, con `#narrow` incluido.
 
-  Estado actual: 23/23 posts sin pérdidas. 14/23 salen idénticos escritos desde el modelo y 741/767 bloques también. El resto difiere solo en espacios al final de línea, dobles líneas en blanco y `_cursiva_` frente a `*cursiva*`.
+  Ningún post pierde nada. Además, el test muestra cuántos posts y bloques salen idénticos escritos desde el modelo, y falla si no lo hace más del 95 % de los bloques. Los demás se ven igual y casi todos difieren solo en espacios al final de línea, dobles líneas en blanco y `_cursiva_` frente a `*cursiva*`. En unos pocos cambian también la sangría o las líneas en blanco dentro de una lista, un escape, o el orden de negrita y enlace.
 - **`fuzz.test.js`**: 3000 bloques aleatorios con marcas mezcladas y los caracteres que suelen romper Markdown. Con semilla fija, así que un fallo se puede reproducir. En desarrollo se pasó con 150.000 casos sin fallos.
 - **El resto de tests** cubren el modelo, el parser de bloques, el front matter, las reglas de Hugo y la publicación contra una API de GitHub falsa en memoria.
 
-El workflow también comprueba los tipos JSDoc de `src/` con `tsc -p jsconfig.json`. El código sigue siendo JavaScript: `tsc` solo lo lee. Se descarga con `npx` en el CI, así que no hace falta `package.json`. Para ejecutarlo en local necesitas TypeScript instalado globalmente (`npm install -g typescript`).
+El workflow también comprueba los tipos JSDoc de `src/` con `tsc -p jsconfig.json`. El código sigue siendo JavaScript: `tsc` solo lo lee. Se descarga con `npx`, así que no hace falta `package.json`. En local, igual que en el CI: `npx --yes --package typescript@5.9.3 tsc -p jsconfig.json`.
 
-El workflow `.github/workflows/test.yml` ejecuta los tests contra el blog en cada push y también cada lunes. Así, si un post nuevo usa algo que el parser no entiende, te enteras.
+El workflow `.github/workflows/test.yml` ejecuta los tests contra el blog en cada PR, en cada push a `main` y todos los lunes. Así, si un post nuevo usa algo que el parser no entiende, te enteras.
 
 ## Límites conocidos
 
@@ -290,6 +294,6 @@ El workflow `.github/workflows/test.yml` ejecuta los tests contra el blog en cad
 ## Ideas pendientes
 
 - Atajos de Markdown al escribir (`## ` al principio de un párrafo lo convierte en título, `* ` en lista, `> ` en cita).
-- Ctrl+A y borrar no alcanza una imagen o un bloque de código que esté antes del primer texto o después del último.
+- Seleccionar con el ratón, o con «Seleccionar todo» del menú del navegador, no alcanza una imagen o un bloque de código que esté antes del primer texto. Ctrl+A sí.
 - Añadir imágenes a un post publicado de un solo fichero (`dd/<slug>.md`) exige convertirlo antes en bundle; ahora la comprobación lo impide con un aviso.
 - Abrir para editar un post directamente desde `main`, sin la copia local.
