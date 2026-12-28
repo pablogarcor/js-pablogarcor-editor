@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseMarkdown } from '../src/markdown/parse.js';
 import { serializeMarkdown } from '../src/markdown/serialize.js';
-import { caret, deleteSelection, insertFragment, sliceSelection } from '../src/model/editing.js';
+import { caret, deleteSelection, ensureEditable, insertFragment, insertLineBreak, insertText, isCollapsed, selectAll, sliceSelection } from '../src/model/editing.js';
 import { fromClipboard, toClipboard } from '../src/model/clipboard.js';
 import { noSkipped } from '../src/model/from-html.js';
+import { setBlockType, toggleMark } from '../src/model/formatting.js';
 import { createDocument } from '../src/model/document.js';
 
 const HERE = { page: 'page', post: 'post' };
@@ -80,6 +81,42 @@ test('pasted blocks do not share ids, and nothing selected copies nothing', () =
   const r = insertFragment(doc, caret(at(doc, 2, 1)), blocks);
   assert.equal(new Set(r.doc.blocks.map((b) => b.id)).size, r.doc.blocks.length);
   assert.deepEqual(sliceSelection(doc, caret(at(doc, 0, 1))), []);
+});
+
+const FIXED = { image: '![Alt](a.webp "T")', code: '```js\nlet a;\n```', separator: '---', raw: '| a | b |\n| - | - |\n| 1 | 2 |' };
+
+for (const [name, first] of Object.entries(FIXED)) {
+  test(`select all in a post that starts with a block that is not text (${name})`, () => {
+    for (const rest of [`\n\n## Title\n\n${RICH}\n\n* a\n* b\n`, `\n\ntext\n\n${first}\n`, '\n']) {
+      const source = `---\ntitle: T\n---\n\n${first}${rest}`;
+      const doc = ensureEditable(parseMarkdown(source));
+      const all = selectAll(doc);
+      assert.equal(isCollapsed(all), false);
+      const { blocks, skipped } = copy(doc, all);
+      assert.deepEqual(skipped, noSkipped());
+      const cut = deleteSelection(doc, all);
+      assert.deepEqual(cut.doc.blocks.map((b) => [b.type, b.runs]), [['paragraph', []]]);
+      assert.equal(md(insertFragment(cut.doc, cut.selection, blocks).doc), source);
+      // Pasting over the selection, without cutting first.
+      assert.equal(md(insertFragment(doc, all, blocks).doc), source);
+    }
+  });
+}
+
+test('select all: typing replaces everything, formatting keeps it selected', () => {
+  const doc = parseMarkdown(`${FIXED.image}\n\n## Title\n\ntext\n`);
+  const all = selectAll(doc);
+  assert.equal(md(insertText(doc, all, 'new').doc), 'new\n');
+  assert.equal(insertLineBreak(doc, all).doc.blocks.length, 1);
+  const list = setBlockType(doc, all, { type: 'list', ordered: false });
+  assert.equal(md(list.doc), `${FIXED.image}\n\n* Title\n* text\n`);
+  assert.deepEqual(list.selection, selectAll(list.doc));
+  assert.equal(toggleMark(doc, all, 'strong').selection.all, true);
+});
+
+test('select all is left to the browser when the post starts with text', () => {
+  assert.equal(selectAll(parseMarkdown(`text\n\n${FIXED.image}\n`)), null);
+  assert.equal(selectAll(createDocument()), null);
 });
 
 test('other programs get readable text and plain HTML', () => {

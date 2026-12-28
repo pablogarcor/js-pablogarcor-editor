@@ -337,7 +337,7 @@ export function setBlockType(doc, selection, requested) {
     const to = moved.get(`${pos.block}:${pos.item}`);
     return to ? { ...to, offset: pos.offset } : pos;
   };
-  return { doc: { ...doc, blocks }, selection: { anchor: remap(selection.anchor), focus: remap(selection.focus) } };
+  return { doc: { ...doc, blocks }, selection: { ...selection, anchor: remap(selection.anchor), focus: remap(selection.focus) } };
 }
 
 /**

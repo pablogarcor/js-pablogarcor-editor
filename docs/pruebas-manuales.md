@@ -35,7 +35,8 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Supr al final de un párrafo une el siguiente.
 - [ ] Ctrl+Backspace y Ctrl+Supr borran palabra a palabra.
 - [ ] Selecciona desde la mitad de un párrafo hasta la mitad de otro, con una imagen en medio, y pulsa Backspace: se borra todo lo seleccionado, imagen incluida, y los dos trozos quedan unidos.
-- [ ] Ctrl+A y Backspace: queda el primer bloque, vacío, y se puede escribir en él. Límite conocido: una imagen o un bloque de código antes del primer texto o después del último no se borra, porque la selección solo llega hasta los bloques de texto.
+- [ ] En un post que empieza por texto, Ctrl+A y Backspace: queda el primer bloque, vacío, y se puede escribir en él.
+- [ ] En un post que empieza por una imagen, Ctrl+A y Backspace: no queda nada, tampoco la imagen, y se puede escribir. Ctrl+Z lo recupera todo. Límite conocido: al seleccionar con el ratón, o con «Seleccionar todo» del menú del navegador, no se llega a los bloques que hay antes del primer texto.
 
 ## Deshacer
 
@@ -48,6 +49,8 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Corta un párrafo con enlace, negrita, cursiva y código (triple clic y Ctrl+X) y pégalo en otro sitio: el Markdown es el mismo.
 - [ ] Triple clic y Ctrl+X en un párrafo que tiene debajo una imagen, y en otro que tiene debajo un título: lo de debajo se queda como estaba.
 - [ ] Selecciona desde la mitad de un párrafo hasta la mitad de otro, con una imagen, un bloque de código, un separador y una tabla en medio. Ctrl+X y Ctrl+V: el post queda como estaba.
+- [ ] En un post que empieza por una imagen, Ctrl+A la selecciona junto con el resto. Ctrl+X deja el post vacío y Ctrl+V lo recupera igual. Repítelo empezando por un bloque de código, un separador y una tabla.
+- [ ] Ctrl+A dentro del texto alternativo de una imagen o de un bloque de código: solo selecciona ese campo.
 - [ ] Mueve dos elementos dentro de una lista: siguen siendo elementos de esa lista.
 - [ ] Pega lo copiado en un editor de texto y en Google Docs: se lee bien y, en Docs, conserva los enlaces.
 - [ ] Copia un trozo con una imagen y pégalo en otro post: la imagen no entra y la barra de estado lo dice.
