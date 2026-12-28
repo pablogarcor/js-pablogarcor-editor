@@ -6,7 +6,7 @@ import { parseMarkdown } from '../src/markdown/parse.js';
 import { runsLength } from '../src/model/inline.js';
 import { caret, fieldRuns, insertLineBreak, isTextBlock } from '../src/model/editing.js';
 import { renderBlock } from '../src/editor/view.js';
-import { fieldLength, pointAt, positionOf } from '../src/editor/selection.js';
+import { coversAll, fieldLength, pointAt, positionOf } from '../src/editor/selection.js';
 
 /**
  * A fake DOM built from vnodes, with just what selection.js uses.
@@ -110,6 +110,15 @@ test('points outside fields snap to the next field, or the end of the previous o
   assert.deepEqual(positionOf(root, root, 3), { block: second.id, item: 0, offset: 6 });
   // Before everything.
   assert.deepEqual(positionOf(root, root, 0), { block: first.id, item: 0, offset: 0 });
+});
+
+test('only a range from the first block to the last one covers everything', () => {
+  const root = surface(parseMarkdown('![A](a.webp)\n\none\n\ntwo\n'));
+  const range = (startContainer, startOffset, endContainer, endOffset) => ({ startContainer, startOffset, endContainer, endOffset });
+  assert.equal(coversAll(root, range(root, 0, root, 3)), true);
+  assert.equal(coversAll(root, range(root, 1, root, 3)), false);
+  assert.equal(coversAll(root, range(root, 0, root, 2)), false);
+  assert.equal(coversAll(root, range(root.childNodes[1], 0, root.childNodes[2], 1)), false);
 });
 
 test('points outside the root are ignored', () => {

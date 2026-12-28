@@ -9,7 +9,8 @@
  * elements (blocks are immutable, so "changed" is "a different object").
  *
  * One editable root (rather than one per block) gives native caret movement
- * between blocks, selections across blocks and select-all for free.
+ * between blocks and selections across blocks for free. Also select-all, unless
+ * the post starts with a block that is not text: then Ctrl+A is handled here.
  *
  * Two exceptions:
  *  - IME composition (dead keys, accents on some layouts, Asian input) cannot
@@ -30,7 +31,7 @@ import { htmlToBlocks, pasteNotice } from '../model/from-html.js';
 import { canRedo, canUndo, createHistory, push, redo, undo } from '../model/history.js';
 import { marksAt } from '../model/inline.js';
 import { toDom } from './dom.js';
-import { pointAt, positionOf } from './selection.js';
+import { coversAll, pointAt, positionOf } from './selection.js';
 import { renderBlock } from './view.js';
 
 /**
@@ -120,6 +121,10 @@ export function createEditor(
   function readSelection() {
     const sel = root.ownerDocument.getSelection();
     if (!sel || !sel.rangeCount || !sel.anchorNode || !sel.focusNode) return null;
+    if (coversAll(root, sel.getRangeAt(0))) {
+      const all = edit.selectAll(history.present.doc);
+      if (all) return all;
+    }
     const anchor = positionOf(root, sel.anchorNode, sel.anchorOffset);
     const focus = positionOf(root, sel.focusNode, sel.focusOffset);
     if (!anchor || !focus) return null;
@@ -183,9 +188,13 @@ export function createEditor(
       selection = edit.caret({ block: first.id, item: 0, offset: 0 });
     }
     lastSelection = selection;
+    const sel = root.ownerDocument.getSelection();
+    if (selection.all) {
+      sel?.setBaseAndExtent(root, 0, root, root.childNodes.length);
+      return;
+    }
     const anchor = pointFor(selection.anchor);
     const focus = pointFor(selection.focus);
-    const sel = root.ownerDocument.getSelection();
     if (!anchor || !focus || !sel) return;
     sel.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
     const node = focus.node.nodeType === Node.ELEMENT_NODE ? /** @type {Element} */ (focus.node) : focus.node.parentElement;
@@ -329,7 +338,7 @@ export function createEditor(
       case 'deleteByCut':
       case 'deleteContent': {
         const target = targetOf(event);
-        const range = target && !edit.isCollapsed(target) ? target : selection;
+        const range = target && !selection.all && !edit.isCollapsed(target) ? target : selection;
         if (edit.isCollapsed(range)) return;
         return apply(edit.deleteSelection(doc, range), selection);
       }
@@ -340,8 +349,30 @@ export function createEditor(
     }
   });
 
+  /**
+   * With every block selected and the first one not text, Chrome sees nothing
+   * selected: deleting and moving the caret do nothing, so they are done here.
+   * @param {string} key
+   * @returns {boolean} whether the key was handled
+   */
+  function allSelectedKey(key) {
+    const back = ['ArrowLeft', 'ArrowUp', 'Home', 'PageUp'].includes(key);
+    const forward = ['ArrowRight', 'ArrowDown', 'End', 'PageDown'].includes(key);
+    const remove = key === 'Backspace' || key === 'Delete';
+    if (!back && !forward && !remove) return false;
+    const selection = readSelection();
+    if (!selection?.all) return false;
+    if (remove) apply(edit.deleteSelection(history.present.doc, selection), selection);
+    else writeSelection(edit.caret(back ? selection.anchor : selection.focus));
+    return true;
+  }
+
   root.addEventListener('keydown', (event) => {
     if (isControl(event.target)) return;
+    if (!event.shiftKey && !event.altKey && !event.isComposing && allSelectedKey(event.key)) {
+      event.preventDefault();
+      return;
+    }
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
     /** @type {(() => void) | null} */
@@ -352,6 +383,10 @@ export function createEditor(
     else if (key === 'i' && !event.shiftKey) action = () => toggleMark('em');
     else if (key === 'e' && !event.shiftKey) action = () => toggleMark('code');
     else if (key === 'k' && !event.shiftKey) action = onLinkRequest;
+    else if (key === 'a' && !event.shiftKey) {
+      const all = edit.selectAll(history.present.doc);
+      if (all) action = () => writeSelection(all);
+    }
     if (!action) return;
     event.preventDefault();
     action();
@@ -369,10 +404,11 @@ export function createEditor(
     const { doc } = history.present;
     const cut = event.type === 'cut';
     const blocks = edit.sliceSelection(doc, selection);
-    // Select all does not reach blocks before the first text (known limit).
-    // Cutting leaves them where they are, but a copy must include them.
+    // A selection made with the mouse does not reach the blocks before the
+    // first text (known limit; Ctrl+A does). Cutting leaves them where they
+    // are, but a copy must include them.
     const range = root.ownerDocument.getSelection()?.getRangeAt(0);
-    if (!cut && range) {
+    if (!cut && !selection.all && range) {
       const start = blockIndex(doc, edit.ordered(doc, selection)[0].block);
       blocks.unshift(...doc.blocks.slice(0, start).filter((b) => !edit.isTextBlock(b) && range.intersectsNode(/** @type {Element} */ (blockElement(b.id)))));
     }
