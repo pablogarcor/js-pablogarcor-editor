@@ -39,14 +39,20 @@ editor that publishes posts to pablogarcor/js-pablogarcor-web.
 - `src/editor/view.js`: what the page shows, as plain objects. No DOM, so it
   stays testable in Node.
 - `src/model/editing.js`: what each key does (typing, Enter, Backspace,
-  Delete, paste). Pure functions `(doc, selection) -> { doc, selection }`;
+  Delete, copy, paste). Pure functions `(doc, selection) -> { doc, selection }`;
   every new key behaviour goes here, with a test, not in the DOM code.
 - `src/model/formatting.js`: toolbar commands (marks, links, block type,
   inserting and removing blocks), same shape as editing.js. Link targets go
   through `normalizeHref`: never accept `javascript:` or `data:` URLs.
 - `src/model/from-html.js`: pasted HTML -> blocks over a minimal node
   interface (tested with a fake tree). Pasted HTML never reaches the page as
-  HTML; links go through `normalizeHref`; images are dropped and reported.
+  HTML; links go through `normalizeHref`. Anything a paste cannot keep
+  (images, tables, strikethrough, embeds, unsafe links) is counted in
+  `skipped` and reported: never drop content silently.
+- `src/model/clipboard.js`: what copy and cut write, and how it is read back.
+  Any web page can write our clipboard type: keep checking every value,
+  filter links, and accept raw Markdown only from the same page and images
+  only from the same post. A new block type or field must be added here too.
 - `src/storage/draft.js`: what a draft holds (the post as Markdown, its
   images, the session state); pure and tested. `src/storage/drafts.js` is
   the IndexedDB wrapper, browser only. Drafts never leave the browser.

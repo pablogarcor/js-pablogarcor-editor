@@ -16,7 +16,7 @@
  */
 
 import { blockIndex, blocks as make, convertBlock, insertBlock, removeBlock, touch, updateBlock } from './document.js';
-import { deleteRange, insertText as insertRuns, normalizeRuns, runsLength, splitRuns } from './inline.js';
+import { deleteRange, insertText as insertRuns, normalizeRuns, runsLength, sliceRuns, splitRuns } from './inline.js';
 
 /**
  * @typedef {import('./document.js').Doc} Doc
@@ -177,6 +177,16 @@ export function deleteSelection(doc, selection) {
     const list = /** @type {ListBlock} */ (start);
     const items = [...list.items.slice(0, s.item), { runs: normalizeRuns(merged) }, ...list.items.slice(e.item + 1)];
     return { doc: updateBlock(doc, list.id, { items }), selection: caret(s) };
+  }
+
+  if (s.offset === 0 && e.item === 0 && e.offset === 0) {
+    // Whole lines up to the start of a block (a triple click): that block
+    // stays as it is, instead of joining what is left of the first one.
+    let rest = doc;
+    if (start.type === 'list' && s.item > 0) rest = updateBlock(rest, start.id, { items: start.items.slice(0, s.item) });
+    else rest = removeBlock(rest, start.id);
+    for (const b of doc.blocks.slice(si + 1, ei)) rest = removeBlock(rest, b.id);
+    return { doc: rest, selection: caret(e) };
   }
 
   let next = doc;
@@ -577,4 +587,104 @@ export function insertBlocks(doc, selection, pasted) {
   const replacement = [...(head ? [head] : []), ...seq, ...(tail ? [tail] : [])];
   if (block.sep !== undefined && replacement[0].sep === undefined) replacement[0] = { ...replacement[0], sep: block.sep };
   return { doc: { ...d, blocks: [...d.blocks.slice(0, index), ...replacement, ...d.blocks.slice(index + 1)] }, selection: caret(end) };
+}
+
+/**
+ * The content of a selection as blocks, to copy it. Blocks that are not text
+ * and lie between its two ends are included whole.
+ *
+ * What is only part of a line is a paragraph, so that pasting it joins the
+ * text around: a selection inside one field (unless it is a whole heading or
+ * quote), and a heading or quote the selection starts in the middle of. A
+ * selection that ends at the start of a block (a triple click) ends in an
+ * empty paragraph: pasting it brings the line break too.
+ * @param {Doc} doc
+ * @param {Selection} selection
+ * @returns {Block[]} empty when nothing is selected
+ */
+export function sliceSelection(doc, selection) {
+  if (isCollapsed(selection)) return [];
+  const [s, e] = ordered(doc, selection);
+  const si = blockIndex(doc, s.block);
+  const ei = blockIndex(doc, e.block);
+
+  if (si === ei && s.item === e.item) {
+    const block = doc.blocks[si];
+    const all = fieldRuns(doc, s.block, s.item);
+    const whole = s.offset === 0 && e.offset === runsLength(all);
+    if (whole && (block.type === 'heading' || block.type === 'quote')) return [block];
+    return [make.paragraph(sliceRuns(all, s.offset, e.offset))];
+  }
+
+  return doc.blocks.slice(si, ei + 1).map((block, i) => {
+    const first = i === 0;
+    const last = si + i === ei;
+    if (!isTextBlock(block) || (!first && !last)) return block;
+    if (!first && e.item === 0 && e.offset === 0) return make.paragraph();
+    /** @param {Run[]} runs @param {number} item */
+    const cut = (runs, item) => sliceRuns(runs, first && item === s.item ? s.offset : 0, last && item === e.item ? e.offset : runsLength(runs));
+    if (block.type === 'list') {
+      const from = first ? s.item : 0;
+      const items = block.items.map((it, n) => ({ runs: cut(it.runs, n) })).slice(from, last ? e.item + 1 : undefined);
+      if (first && items.length === 1 && s.offset > 0) return make.paragraph(items[0].runs);
+      return touch({ ...block, start: block.ordered ? block.start + from : block.start, items });
+    }
+    const runs = cut(fieldRuns(doc, block.id, 0), 0);
+    return first && s.offset > 0 ? make.paragraph(runs) : touch(/** @type {Block} */ ({ ...block, runs }));
+  });
+}
+
+/** @param {Block} block */
+const isEmptyParagraph = (block) => block.type === 'paragraph' && block.runs.length === 0;
+
+/**
+ * Pasting what sliceSelection gave (with new ids). Like insertBlocks, plus:
+ *  - a heading or quote on its own keeps its type in an empty line, and goes
+ *    into the text anywhere else;
+ *  - list items pasted in a list become items of that list.
+ * @param {Doc} doc
+ * @param {Selection} selection
+ * @param {Block[]} pasted
+ * @returns {EditResult}
+ */
+export function insertFragment(doc, selection, pasted) {
+  if (!pasted.length) return { doc, selection };
+  const { doc: d, selection: at } = deleteSelection(doc, selection);
+  const pos = at.focus;
+  const target = d.blocks[blockIndex(d, pos.block)];
+  const field = fieldRuns(d, pos.block, pos.item);
+  const [first, ...rest] = pasted;
+
+  if (!rest.length && (first.type === 'heading' || first.type === 'quote') && (field.length || target.type === 'list')) {
+    return insertBlocks(d, at, [make.paragraph(first.runs)]);
+  }
+
+  if (target.type === 'list' && first.type === 'list' && (!rest.length || (rest.length === 1 && isEmptyParagraph(rest[0])))) {
+    const added = [...first.items.map((it) => it.runs), ...(rest.length ? [[]] : [])];
+    const [left, right] = splitRuns(field, pos.offset);
+    const end = added.length - 1;
+    const offset = runsLength(added[end]) + (end === 0 ? runsLength(left) : 0);
+    added[0] = [...left, ...added[0]];
+    added[end] = [...added[end], ...right];
+    const items = [...target.items.slice(0, pos.item), ...added.map((runs) => ({ runs: normalizeRuns(runs) })), ...target.items.slice(pos.item + 1)];
+    return { doc: updateBlock(d, target.id, { items }), selection: caret({ block: target.id, item: pos.item + end, offset }) };
+  }
+
+  if (target.type !== 'list' && rest.length && pos.offset === 0 && isEmptyParagraph(pasted[pasted.length - 1])) {
+    // Whole lines at the start of a block: they go before it.
+    let next = d;
+    const index = blockIndex(d, target.id);
+    pasted.slice(0, -1).forEach((b, i) => (next = insertBlock(next, index + i, b)));
+    return { doc: next, selection: at };
+  }
+
+  const blocks = [...pasted];
+  // Half lines with nothing in them: the selection started at the end of a
+  // line, or ended at the start of a list item.
+  if (blocks.length > 1 && isEmptyParagraph(first) && (pos.offset === 0 || target.type === 'list')) blocks.shift();
+  const last = blocks[blocks.length - 1];
+  if (last.type === 'list' && last.items.length > 1 && !last.items[last.items.length - 1].runs.length) {
+    blocks[blocks.length - 1] = { ...last, items: last.items.slice(0, -1) };
+  }
+  return insertBlocks(d, at, blocks);
 }

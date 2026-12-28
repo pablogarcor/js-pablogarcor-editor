@@ -22,10 +22,11 @@
  */
 
 import { isNarrow, setNarrow } from '../hugo/post.js';
-import { blocks as make, createDocument, findBlock, updateBlock } from '../model/document.js';
+import { CLIPBOARD_TYPE, fromClipboard, toClipboard } from '../model/clipboard.js';
+import { blockIndex, blocks as make, createDocument, findBlock, newId, updateBlock } from '../model/document.js';
 import * as edit from '../model/editing.js';
 import * as format from '../model/formatting.js';
-import { htmlToBlocks } from '../model/from-html.js';
+import { htmlToBlocks, pasteNotice } from '../model/from-html.js';
 import { canRedo, canUndo, createHistory, push, redo, undo } from '../model/history.js';
 import { marksAt } from '../model/inline.js';
 import { toDom } from './dom.js';
@@ -93,6 +94,9 @@ export function createEditor(
   /** Marks for the next characters typed at `at` (Ctrl+B with nothing selected). */
   let stored = /** @type {{ marks: Marks, at: Pos } | null} */ (null);
 
+  /** Where copies are made: this page, and the post open in it (see clipboard.js). */
+  const origin = { page: newId(), post: newId() };
+
   const hasFocus = () => root.ownerDocument.activeElement === root;
 
   /** @param {boolean} [force] render every block again, even unchanged ones */
@@ -118,7 +122,26 @@ export function createEditor(
     if (!sel || !sel.rangeCount || !sel.anchorNode || !sel.focusNode) return null;
     const anchor = positionOf(root, sel.anchorNode, sel.anchorOffset);
     const focus = positionOf(root, sel.focusNode, sel.focusOffset);
-    return anchor && focus ? { anchor, focus } : null;
+    if (!anchor || !focus) return null;
+    return { anchor, focus: endBeforeFixed(sel) ?? focus };
+  }
+
+  /**
+   * A triple click selects up to the start of the next block. When that is an
+   * image, a code block..., nothing of it is selected: the selection ends in
+   * the text before it, not in the text after it.
+   * @param {globalThis.Selection} sel
+   * @returns {Pos | null} null when the focus is anywhere else
+   */
+  function endBeforeFixed(sel) {
+    const node = sel.focusNode;
+    if (sel.isCollapsed || sel.focusOffset !== 0 || !(node instanceof Element) || node.parentNode !== root) return null;
+    if (node.matches('[data-field]') || node.querySelector('[data-field]')) return null;
+    const range = sel.getRangeAt(0);
+    const previous = node.previousElementSibling;
+    if (range.endContainer !== node || !previous) return null;
+    const field = previous.matches('[data-field]') ? previous : [...previous.querySelectorAll('[data-field]')].pop();
+    return field ? positionOf(root, field, field.childNodes.length) : null;
   }
 
   /** @param {Selection | null} sel a selection that still points into the document */
@@ -334,12 +357,48 @@ export function createEditor(
     action();
   });
 
+  /**
+   * Copy and cut: the browser would copy what the page shows, where links
+   * are not links and blocks are form controls.
+   * @param {ClipboardEvent} event
+   */
+  function copy(event) {
+    if (isControl(event.target) || !event.clipboardData) return;
+    const selection = readSelection();
+    if (!selection || edit.isCollapsed(selection)) return;
+    const { doc } = history.present;
+    const cut = event.type === 'cut';
+    const blocks = edit.sliceSelection(doc, selection);
+    // Select all does not reach blocks before the first text (known limit).
+    // Cutting leaves them where they are, but a copy must include them.
+    const range = root.ownerDocument.getSelection()?.getRangeAt(0);
+    if (!cut && range) {
+      const start = blockIndex(doc, edit.ordered(doc, selection)[0].block);
+      blocks.unshift(...doc.blocks.slice(0, start).filter((b) => !edit.isTextBlock(b) && range.intersectsNode(/** @type {Element} */ (blockElement(b.id)))));
+    }
+    const { json, html, text } = toClipboard(blocks, origin);
+    event.preventDefault();
+    event.clipboardData.setData(CLIPBOARD_TYPE, json);
+    event.clipboardData.setData('text/html', html);
+    event.clipboardData.setData('text/plain', text);
+    if (cut) apply(edit.deleteSelection(doc, selection), selection);
+  }
+  root.addEventListener('copy', copy);
+  root.addEventListener('cut', copy);
+
   root.addEventListener('paste', (event) => {
     if (isControl(event.target)) return;
     event.preventDefault();
     const data = event.clipboardData;
     const selection = readSelection();
     if (!data || !selection) return;
+    const own = fromClipboard(data.getData(CLIPBOARD_TYPE), origin);
+    if (own) {
+      if (own.blocks.length) apply(edit.insertFragment(history.present.doc, selection, own.blocks), selection);
+      const notice = pasteNotice(own.skipped);
+      if (notice) onNotice(notice);
+      return;
+    }
     const html = data.getData('text/html');
     const text = data.getData('text/plain');
     const images = [...data.files].filter((f) => f.type.startsWith('image/'));
@@ -350,12 +409,11 @@ export function createEditor(
     if (html) {
       // DOMParser builds an inert document: no scripts run, nothing loads.
       const parsed = new DOMParser().parseFromString(html, 'text/html');
-      const { blocks, skippedImages } = htmlToBlocks(parsed.body);
+      const { blocks, skipped } = htmlToBlocks(parsed.body);
       if (blocks.length) apply(edit.insertBlocks(history.present.doc, selection, blocks), selection);
       // After applying: the change refreshes the status line, the notice must come last.
-      if (skippedImages) {
-        onNotice(`${skippedImages === 1 ? 'Se ha omitido 1 imagen' : `Se han omitido ${skippedImages} imágenes`} del contenido pegado: añádelas como imágenes del post.`);
-      }
+      const notice = pasteNotice(skipped);
+      if (notice) onNotice(notice);
       if (blocks.length) return;
     }
     if (text) apply(edit.insertPlainText(history.present.doc, selection, text), selection);
@@ -492,6 +550,7 @@ export function createEditor(
   return {
     /** @param {Doc} doc */
     setDocument(doc) {
+      origin.post = newId();
       history = createHistory(/** @type {State} */ ({ doc: editable(doc), selection: null, before: null }));
       lastSelection = null;
       stored = null;
