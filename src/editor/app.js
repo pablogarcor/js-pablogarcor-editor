@@ -71,10 +71,14 @@ let unsaved = false;
 let savedAt = /** @type {Date | null} */ (null);
 let saveTimer = 0;
 
+/** What the last paste could not keep: stays in the status line until the next change. */
+let notice = /** @type {string | null} */ (null);
+
 const toolbar = createToolbar(document, () => editor, setStatus);
 const editor = createEditor(surface, {
   imageUrl: (src) => images.get(imageFile(src))?.url,
   onChange: (doc) => {
+    notice = null;
     dirty = opened ? serializeMarkdown(doc) !== opened.source : true;
     scheduleSave();
     refresh();
@@ -84,7 +88,10 @@ const editor = createEditor(surface, {
   onImages: (files, at) => {
     addImages(files, at).catch((err) => setStatus(`No se ha podido añadir la imagen: ${message(err)}`, 'error'));
   },
-  onNotice: (text) => setStatus(text, 'error'),
+  onNotice: (text) => {
+    notice = text;
+    setStatus(text, 'error');
+  },
 });
 
 const metaForm = createMetaForm(document, {
@@ -123,7 +130,8 @@ function refresh() {
   if (missing) parts.push(`${missing} ${missing === 1 ? 'imagen sin cargar' : 'imágenes sin cargar'}`);
   if (unsaved) parts.push('guardando borrador…');
   else if (draftStored && savedAt) parts.push(`borrador guardado ${describeWhen(savedAt.toISOString())}`);
-  setStatus(parts.join(' · '));
+  if (notice) setStatus(notice, 'error');
+  else setStatus(parts.join(' · '));
   metaForm.sync(metaOf(doc), validatePost(doc, { images: [...images.keys()], publishedSlug: publishedSlug ?? undefined }), lang);
 
   // Serializing the whole post on every key is cheap, but not needed more
@@ -198,6 +206,7 @@ async function startSession(session, draft) {
   draftStored = draft.stored;
   savedAt = draft.savedAt ? new Date(draft.savedAt) : null;
   unsaved = false;
+  notice = null;
   editor.setDocument(session.doc);
   const doc = editor.getDocument();
   dirty = opened ? serializeMarkdown(doc) !== opened.source : worthSaving({ ...session, doc });

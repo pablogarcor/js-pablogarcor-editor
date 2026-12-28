@@ -4,7 +4,7 @@ import { parseMarkdown } from '../src/markdown/parse.js';
 import { checkBlock, serializeMarkdown } from '../src/markdown/serialize.js';
 import { createDocument } from '../src/model/document.js';
 import { caret, insertBlocks } from '../src/model/editing.js';
-import { htmlToBlocks } from '../src/model/from-html.js';
+import { htmlToBlocks, noSkipped, pasteNotice } from '../src/model/from-html.js';
 
 /** Fake element: el('p', { class: 'x' }, 'text', el('b', {}, 'bold')) */
 const el = (tag, attrs = {}, ...children) => ({
@@ -62,7 +62,7 @@ test('images, scripts, styles and the editor controls are dropped', () => {
     el('p', {}, 'c', el('span', { 'data-atom': '' }, 'Imagen no cargada: x')),
   );
   const result = htmlToBlocks(html);
-  assert.equal(result.skippedImages, 2);
+  assert.deepEqual(result.skipped, { ...noSkipped(), images: 2 });
   assert.equal(serializeMarkdown(createDocument({ blocks: result.blocks })), 'ab\n\nc\n');
 });
 
@@ -86,6 +86,47 @@ test('loose inline content and table cells become paragraphs', () => {
 test('every pasted block serializes to verified Markdown', () => {
   const html = body(el('p', {}, '*not italic* 1. not a list # not a heading'), el('h2', {}, '**x**'));
   for (const b of htmlToBlocks(html).blocks) assert.ok(checkBlock(b).verified);
+});
+
+test('a heading is not bold because the browser says its weight', () => {
+  const html = body(
+    el('h2', { style: 'font-weight: 700; color: red' }, 'Plain'),
+    el('h2', { style: 'font-weight: 600' }, el('span', { style: 'font-weight: 600' }, 'Link'), ' rest'),
+    el('h3', {}, el('strong', {}, 'All'), ' ', el('b', {}, 'bold')),
+    el('h3', { style: 'font-weight: 700' }, 'One ', el('strong', {}, 'word')),
+    el('h3', {}, el('span', { style: 'font-weight:400' }, 'Docs '), el('span', { style: 'font-weight:700' }, 'word')),
+    el('p', { style: 'font-weight: 400' }, 'A ', el('strong', { style: 'font-weight: 700' }, 'bold'), ' word'),
+  );
+  assert.equal(md(html), '## Plain\n\n## Link rest\n\n### All bold\n\n### One **word**\n\n### Docs **word**\n\nA **bold** word\n');
+});
+
+test('a link around whole blocks is kept', () => {
+  assert.equal(md(body(el('a', { href: 'https://x.y/z' }, el('h3', {}, 'Card'), el('p', {}, 'text')))), '### [Card](https://x.y/z)\n\n[text](https://x.y/z)\n');
+});
+
+test('what a paste cannot keep is counted, wherever it is', () => {
+  const skipped = (...children) => {
+    const all = htmlToBlocks(body(...children)).skipped;
+    return Object.fromEntries(Object.entries(all).filter(([, n]) => n));
+  };
+  const table = () => el('table', {}, el('tr', {}, el('td', {}, 'a')));
+  assert.deepEqual(skipped(table(), el('ul', {}, el('li', {}, 'x', table()))), { tables: 2 });
+  assert.deepEqual(skipped(el('p', {}, el('del', {}, 'a'), el('span', { style: 'text-decoration: line-through;' }, 'b'))), { strike: 2 });
+  assert.deepEqual(skipped(el('iframe', { src: 'https://x' }), el('p', {}, 'a', el('video', {}, 'fallback'))), { embeds: 2 });
+  assert.deepEqual(skipped(el('p', {}, el('a', { href: 'javascript:alert(1)' }, 'bad'), el('a', { href: 'https://x.y' }, 'ok'), el('a', { name: 'x' }, 'anchor'))), { links: 1 });
+  assert.deepEqual(skipped(el('form', {}, el('p', {}, 'x'))), { forms: 1 });
+  // The DOM gives SVG names in lower case.
+  const svg = (attrs) => ({ ...el('svg', attrs, 'label'), nodeName: 'svg' });
+  assert.deepEqual(skipped(svg({ width: '24' }), svg({ viewBox: '0 0 24 24' }), svg({ 'aria-hidden': 'true' }), svg({ width: '600' })), { embeds: 1 });
+  assert.deepEqual(skipped(el('h2', {}, 'a'), el('p', {}, el('b', {}, 'b')), el('del', {}, ' ')), {});
+});
+
+test('the notice of a paste', () => {
+  assert.equal(pasteNotice(noSkipped()), null);
+  assert.equal(
+    pasteNotice({ ...noSkipped(), images: 2, tables: 1, strike: 3, links: 1 }),
+    'Al pegar no se ha conservado: 2 imágenes (añádelas como imágenes del post), 1 tabla (queda su texto), el tachado (queda el texto sin tachar), 1 enlace no admitido (queda su texto).',
+  );
 });
 
 // insertBlocks
