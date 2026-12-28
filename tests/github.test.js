@@ -1,70 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGitHubClient } from '../src/github/client.js';
-import { loadPosts, publishFiles, toBase64 } from '../src/github/publish.js';
+import { blobSha, findTarget, loadPosts, publishFiles, toBase64 } from '../src/github/publish.js';
+import { fakeGitHub } from './fake-github.js';
 
-/**
- * A tiny in-memory GitHub: enough of the Git Data and Pulls API to follow
- * a publish from start to end.
- */
-function fakeGitHub({ branches = { main: 'c0' }, files = {} } = {}) {
-  const calls = [];
-  const commits = { c0: { sha: 'c0', tree: { sha: 't0' } } };
-  const pulls = [];
-  let n = 0;
-  const json = (status, body) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  const fetch = async (url, init = {}) => {
-    const { pathname, searchParams } = new URL(url);
-    const path = pathname.replace('/repos/pablogarcor/js-pablogarcor-web', '');
-    const body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ method: init.method, path, body, auth: init.headers.Authorization });
-    let m;
-    if (init.method === 'GET' && (m = /^\/git\/ref\/heads\/(.+)$/.exec(path))) {
-      const sha = branches[decodeURIComponent(m[1])];
-      return sha ? json(200, { object: { sha } }) : json(404, { message: 'Not Found' });
-    }
-    if (init.method === 'GET' && (m = /^\/git\/commits\/(.+)$/.exec(path))) return json(200, commits[m[1]]);
-    if (init.method === 'GET' && /^\/git\/trees\//.test(path)) {
-      return json(200, { truncated: false, tree: Object.keys(files).map((p) => ({ path: p, type: 'blob', sha: `s-${p}` })) });
-    }
-    if (init.method === 'GET' && (m = /^\/contents\/(.+)$/.exec(path))) {
-      return new Response(files[decodeURIComponent(m[1])], { status: 200, headers: { 'content-type': 'application/vnd.github.raw+json; charset=utf-8' } });
-    }
-    if (init.method === 'POST' && path === '/git/blobs') return json(201, { sha: `blob${++n}` });
-    if (init.method === 'POST' && path === '/git/trees') return json(201, { sha: `tree${++n}` });
-    if (init.method === 'POST' && path === '/git/commits') {
-      const sha = `c${++n}`;
-      commits[sha] = { sha, tree: { sha: body.tree } };
-      return json(201, { sha });
-    }
-    if (init.method === 'POST' && path === '/git/refs') {
-      branches[body.ref.replace('refs/heads/', '')] = body.sha;
-      return json(201, {});
-    }
-    if (init.method === 'PATCH' && (m = /^\/git\/refs\/heads\/(.+)$/.exec(path))) {
-      branches[decodeURIComponent(m[1])] = body.sha;
-      return json(200, {});
-    }
-    if (init.method === 'GET' && path === '/pulls') {
-      const head = searchParams.get('head').split(':')[1];
-      return json(200, pulls.filter((p) => p.head === head));
-    }
-    if (init.method === 'POST' && path === '/pulls') {
-      const pr = { number: pulls.length + 1, html_url: `https://github.com/pr/${pulls.length + 1}`, head: body.head };
-      pulls.push(pr);
-      return json(201, pr);
-    }
-    return json(500, { message: `unexpected ${init.method} ${path}` });
-  };
-  return { fetch, calls, branches };
-}
-
-const client = (gh) => createGitHubClient({ token: 'github_pat_x', owner: 'pablogarcor', repo: 'js-pablogarcor-web', fetch: gh.fetch });
+const FILE = 'content/es/blog/2026/11/03/x.md';
+const opts = (target, content, extra = {}) => ({ target, files: [{ path: FILE, content }], message: 'm', pullRequest: { title: 't', body: '' }, ...extra });
+const find = (gh, branch = 'post/es/x') => findTarget(gh.client, { branch, main: gh.branches.main });
 
 test('first publish: one commit with every file, a new branch and a PR', async () => {
-  const gh = fakeGitHub();
-  const result = await publishFiles(client(gh), {
-    branch: 'post/en/fixing-things',
+  const gh = fakeGitHub({ files: { 'config.toml': 'x' } });
+  const main = gh.branches.main;
+  const target = await find(gh, 'post/en/fixing-things');
+  assert.deepEqual(target, { branch: 'post/en/fixing-things', parent: main, pullRequest: null, files: {} });
+  const result = await publishFiles(gh.client, {
+    target,
     files: [
       { path: 'content/en/blog/2026/11/03/index.md', content: '# hi\n' },
       { path: 'content/en/blog/2026/11/03/part.webp', content: new Uint8Array([82, 73, 70, 70]) },
@@ -72,34 +22,75 @@ test('first publish: one commit with every file, a new branch and a PR', async (
     message: 'content: add post "Fixing things"',
     pullRequest: { title: 'New post', body: '' },
   });
-  const blobs = gh.calls.filter((c) => c.path === '/git/blobs');
-  assert.deepEqual(blobs.map((c) => c.body.encoding), ['utf-8', 'base64']);
-  assert.equal(blobs[1].body.content, 'UklGRg==');
-  const tree = gh.calls.find((c) => c.path === '/git/trees');
-  assert.equal(tree.body.base_tree, 't0');
-  assert.equal(tree.body.tree.length, 2);
-  const commit = gh.calls.find((c) => c.path === '/git/commits' && c.method === 'POST');
-  assert.deepEqual(commit.body.parents, ['c0']);
+  assert.deepEqual(gh.calls.filter((c) => c.path === '/git/blobs').map((c) => c.body.encoding), ['utf-8', 'base64']);
+  assert.deepEqual(gh.show('post/en/fixing-things'), {
+    'config.toml': 'x',
+    'content/en/blog/2026/11/03/index.md': '# hi\n',
+    'content/en/blog/2026/11/03/part.webp': 'RIFF',
+  });
+  assert.deepEqual(gh.commits[result.commitSha].parents, [main]);
   assert.equal(gh.branches['post/en/fixing-things'], result.commitSha);
-  assert.equal(gh.branches.main, 'c0', 'main is never touched');
+  assert.equal(gh.branches.main, main, 'main is never touched');
   assert.equal(result.pullRequest.number, 1);
   assert.ok(gh.calls.every((c) => c.auth === 'Bearer github_pat_x'));
 });
 
 test('publishing again updates the same branch and reuses the PR', async () => {
   const gh = fakeGitHub();
-  const opts = { branch: 'post/es/x', files: [{ path: 'content/es/blog/2026/11/03/x.md', content: 'v1\n' }], message: 'm', pullRequest: { title: 't', body: '' } };
-  const first = await publishFiles(client(gh), opts);
-  const second = await publishFiles(client(gh), { ...opts, files: [{ path: 'content/es/blog/2026/11/03/x.md', content: 'v2\n' }] });
-  const lastCommit = gh.calls.filter((c) => c.path === '/git/commits' && c.method === 'POST').pop();
-  assert.deepEqual(lastCommit.body.parents, [first.commitSha]);
-  assert.ok(gh.calls.some((c) => c.method === 'PATCH'));
+  const first = await publishFiles(gh.client, opts(await find(gh), 'v1\n'));
+  const target = await find(gh);
+  assert.equal(target.parent, first.commitSha);
+  const second = await publishFiles(gh.client, opts(target, 'v2\n'));
+  assert.deepEqual(gh.commits[second.commitSha].parents, [first.commitSha]);
   assert.equal(second.pullRequest.number, 1);
-  assert.equal(gh.calls.filter((c) => c.path === '/pulls' && c.method === 'POST').length, 1);
+  assert.equal(gh.pulls.length, 1);
+  assert.ok(gh.calls.filter((c) => c.method === 'PATCH').every((c) => c.body.force === false));
+});
+
+test('nothing is written if the branch or its PR changed after the check', async () => {
+  const gh = fakeGitHub();
+  const fresh = await find(gh);
+  await publishFiles(gh.client, opts(fresh, 'v1\n'));
+  const writes = () => gh.calls.filter((c) => c.method !== 'GET').length;
+
+  let before = writes();
+  await assert.rejects(publishFiles(gh.client, opts(fresh, 'v2\n')), /Vuelve a comprobar/, 'the branch did not exist');
+
+  const target = await find(gh);
+  gh.commitByHand('post/es/x', { [FILE]: 'by hand\n' });
+  await assert.rejects(publishFiles(gh.client, opts(target, 'v2\n')), /Vuelve a comprobar/, 'the branch moved');
+
+  const again = await find(gh);
+  gh.pulls[0].state = 'closed';
+  await assert.rejects(publishFiles(gh.client, opts(again, 'v2\n')), /Vuelve a comprobar/, 'the PR was closed');
+  assert.equal(writes(), before);
+  assert.equal(gh.show('post/es/x')[FILE], 'by hand\n');
+});
+
+test('without an open PR, an old branch is left alone and a free name is used', async () => {
+  const gh = fakeGitHub();
+  await publishFiles(gh.client, opts(await find(gh), 'v1\n'));
+  const old = gh.branches['post/es/x'];
+  gh.pulls[0].state = 'closed';
+  gh.branches['post/es/x-2'] = old; // another post
+  const target = await find(gh);
+  assert.deepEqual([target.branch, target.parent, target.pullRequest], ['post/es/x.2', gh.branches.main, null]);
+  await publishFiles(gh.client, opts(target, 'v2\n'));
+  assert.equal(gh.branches['post/es/x'], old);
+  assert.equal((await find(gh)).branch, 'post/es/x.2', 'its PR is open: continued');
+  delete gh.branches['post/es/x'];
+  assert.equal((await find(gh)).branch, 'post/es/x.2', 'also when the first branch is gone');
 });
 
 test('refuses to commit to main', async () => {
-  await assert.rejects(publishFiles(client(fakeGitHub()), { branch: 'main', base: 'main', files: [], message: 'x' }), /post branch/);
+  const gh = fakeGitHub();
+  const target = { branch: 'main', parent: gh.branches.main, pullRequest: null, files: {} };
+  await assert.rejects(publishFiles(gh.client, opts(target, 'x')), /post branch/);
+});
+
+test('blobSha is the hash git uses', async () => {
+  assert.equal(await blobSha('hello\n'), 'ce013625030ba8dba906f756967f9e9ca394464a');
+  assert.equal(await blobSha(new Uint8Array()), 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391');
 });
 
 test('loadPosts reads paths and post identities from the repo', async () => {
@@ -111,7 +102,7 @@ test('loadPosts reads paths and post identities from the repo', async () => {
       'content/en/blog/2026/06/02/pic.webp': 'bin',
     },
   });
-  const { paths, posts } = await loadPosts(client(gh));
+  const { paths, posts } = await loadPosts(gh.client);
   assert.equal(paths.length, 4);
   assert.deepEqual(posts.map((p) => [p.path, p.lang, p.slug]), [['content/en/blog/2026/06/02/index.md', 'en', 'a']]);
   assert.equal(posts[0].source.endsWith('Text\n'), true);

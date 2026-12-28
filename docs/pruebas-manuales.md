@@ -114,6 +114,12 @@ Usa tu token real en un post de prueba y cierra el PR sin hacer merge al termina
 - [ ] Post nuevo con el slug de uno existente: error de slug repetido.
 - [ ] Post nuevo completo con una imagen: el plan muestra la rama `post/es/<slug>`, el `index.md` y la imagen en la carpeta del día. **Crear la rama y abrir el PR** da el enlace; en GitHub, el PR tiene un solo commit con los dos ficheros y la vista previa de Azure muestra el post con su imagen.
 - [ ] Cambia el post después de comprobar y pulsa publicar: pide comprobar otra vez. Comprueba y publica: el mismo PR recibe un segundo commit.
+- [ ] Comprueba y, sin publicar, cambia el idioma: al pulsar publicar pide comprobar otra vez. Igual al añadir una imagen.
+- [ ] Con el PR abierto, cambia la fecha y la imagen y comprueba: el plan dice «Se borrará del PR» con los ficheros anteriores, y el botón dice «Actualizar el PR #n». Publica: en GitHub, el PR solo tiene los ficheros nuevos.
+- [ ] Edita el `.md` en la rama del PR desde GitHub y comprueba en el editor: un aviso nombra el fichero antes de sobrescribirlo.
+- [ ] Cambia el slug y comprueba: avisa de que el PR anterior sigue abierto. Vuelve a poner el de antes.
+- [ ] Cierra el PR sin borrar su rama y publica otra vez: el plan crea la rama `post/es/<slug>.2` a partir de `main`, y se abre otro PR.
+- [ ] Pulsa publicar y, antes de que termine, abre otro post: el PR aparece en **Borradores** en el post enviado, no en el que has abierto.
 - [ ] Abre un post publicado de tu copia del blog, cambia una frase y publica: el PR solo cambia esa frase y añade o cambia `lastmod`.
 - [ ] Con tu copia del blog desactualizada respecto a `main`, abrir y publicar un post dice que hagas `git pull`.
 - [ ] Tras publicar, el borrador aparece en la lista como «publicado en el PR #n». Edita algo: pasa a «cambios sin publicar después del PR #n».
