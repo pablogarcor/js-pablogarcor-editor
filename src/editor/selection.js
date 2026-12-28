@@ -163,6 +163,15 @@ function before(node) {
 }
 
 /**
+ * Whether a DOM range holds every block under `root`.
+ * @param {Node} root
+ * @param {Pick<Range, 'startContainer' | 'startOffset' | 'endContainer' | 'endOffset'>} range
+ */
+export function coversAll(root, range) {
+  return range.startContainer === root && range.startOffset === 0 && range.endContainer === root && range.endOffset === root.childNodes.length;
+}
+
+/**
  * The model position of a DOM point under `root`. Points outside any field
  * (between blocks, inside an image block...) snap to the start of the next
  * field, or the end of the previous one. Null when there is no field at all
