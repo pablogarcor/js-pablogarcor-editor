@@ -35,6 +35,11 @@ editor that publishes posts to pablogarcor/js-pablogarcor-web.
   never force-push or delete a branch. A file is deleted from a pull request
   only if this draft sent it there (`published.files`) and it is not in
   `main`; anything else in the branch is reported, not touched (`planUpdate`).
+- After the merge: `findMerged` (publish-flow.js) compares main with the hash
+  of what was sent, and `adoptMerged` (src/storage/draft.js) makes that file
+  the draft's original. If main has anything else, never overwrite it. From
+  then on slug, translationKey and language are fixed, in the undo history too
+  (`fixMeta` in editor.js).
 - `src/media/webp.js`: browser only.
 - `src/editor/view.js`: what the page shows, as plain objects. No DOM, so it
   stays testable in Node.

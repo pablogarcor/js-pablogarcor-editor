@@ -28,7 +28,7 @@ import { blockIndex, blocks as make, createDocument, findBlock, newId, updateBlo
 import * as edit from '../model/editing.js';
 import * as format from '../model/formatting.js';
 import { htmlToBlocks, pasteNotice } from '../model/from-html.js';
-import { canRedo, canUndo, createHistory, push, redo, undo } from '../model/history.js';
+import { canRedo, canUndo, createHistory, mapHistory, push, redo, undo } from '../model/history.js';
 import { marksAt } from '../model/inline.js';
 import { toDom } from './dom.js';
 import { coversAll, pointAt, positionOf } from './selection.js';
@@ -641,6 +641,15 @@ export function createEditor(
     transform(change, group) {
       const sel = valid(lastSelection);
       apply({ doc: change(history.present.doc), selection: sel }, sel, { group, select: false });
+    },
+    /**
+     * Changes the front matter in every version of the document, so that
+     * undoing cannot bring back what it had. Not an undo step.
+     * @param {(doc: Doc) => Doc} change must not touch the blocks
+     */
+    fixMeta(change) {
+      history = mapHistory(history, (state) => ({ ...state, doc: change(state.doc) }));
+      onChange(history.present.doc);
     },
     /**
      * Inserts image blocks after the block at `at` (or the caret, or at the

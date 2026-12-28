@@ -112,7 +112,7 @@ Encima del texto está el formulario del front matter. En un post nuevo:
 - las etiquetas se escriben separadas por comas y se guardan como lista, sin repetidas;
 - la descripción cuenta caracteres hasta 160.
 
-En un post abierto, el slug y el translationKey no se pueden cambiar: el slug es la URL publicada. Editar un campo reescribe solo su línea del front matter.
+En un post abierto, o en un borrador cuyo PR ya está mergeado, el slug y el translationKey no se pueden cambiar: el slug es la URL publicada. Editar un campo reescribe solo su línea del front matter.
 
 Debajo se listan en vivo los errores y avisos de `validatePost`: lo que impedirá publicar y lo que conviene revisar. Los cambios del formulario se deshacen con Ctrl+Z como los del texto.
 
@@ -205,14 +205,21 @@ Desde el editor, con **Publicar…**:
 El borrador recuerda qué ficheros envió a cada PR y el hash de cada uno. Con eso, al comprobar:
 - **Lo que sobra se borra.** Si cambias la fecha o una imagen, el PR se queda solo con los ficheros de la última versión. Solo se borra lo que ese borrador envió a ese mismo PR y que no esté en `main`; el plan lo muestra antes.
 - **Los cambios hechos a mano se avisan.** Si un fichero del post ha cambiado en la rama, el aviso lo nombra antes de sobrescribirlo o borrarlo. Si copias el cambio al editor, el aviso desaparece. Los cambios en otros ficheros se conservan.
-- **Un PR cerrado o mergeado no se continúa.** El post vuelve a partir de `main`. Si la rama antigua sigue en el repo, no se toca y se usa `post/<idioma>/<slug>.2` (o `.3`…).
+- **Un PR cerrado o mergeado no se continúa.** El post vuelve a partir de `main`, en otro PR (ver «Seguir editando después del merge», más abajo). Si la rama antigua sigue en el repo, no se toca y se usa `post/<idioma>/<slug>.2` (o `.3`…).
 - **Con otro slug o idioma, el PR es otro.** El anterior sigue abierto y hay que cerrarlo en GitHub: la comprobación lo avisa mientras siga abierto.
+
+**Seguir editando después del merge.** Si el PR del borrador ya está mergeado, no hace falta volver a abrir el post. El editor lo mira al comprobar y, con GitHub conectado, al abrir el borrador:
+- **Si `main` tiene el post tal como se envió**, esa versión pasa a ser el original del borrador. El PR nuevo cambia el post existente y solo lleva lo editado después del envío, además del `lastmod`. Las imágenes que ya están en `main` no se vuelven a subir.
+- **Si el post ha cambiado en `main`**, no se sobrescribe: la comprobación lo dice y explica cómo pasar los cambios al fichero nuevo. El borrador se conserva.
+- **El slug, el translationKey y el idioma quedan fijados** a los publicados. Si los habías cambiado después de enviar el post, vuelven a su valor y la barra de estado lo avisa. Deshacer tampoco los cambia.
+
+Los borradores que no saben qué enviaron (ver más abajo) siguen como antes: hay que hacer `git pull` y abrir el post.
 
 Cambiar el idioma o las imágenes después de comprobar también obliga a comprobar otra vez. Si la rama o el PR cambian en GitHub entre la comprobación y el envío, no se escribe nada y se pide comprobar otra vez.
 
 Los borradores publicados con una versión anterior del editor no saben qué enviaron. En ese caso no se borra nada, y el aviso lista los ficheros del PR que se quedan.
 
-El borrador recuerda el PR y lo que se envió. En la lista aparece como «publicado en el PR #n», o «cambios sin publicar después del PR #n» si lo has seguido editando. Con GitHub conectado, al mostrar la lista se consultan esos PR: los borradores cuyo PR ya está mergeado y que no tienen cambios posteriores se borran solos, porque su contenido ya está en `main`. Los que tienen cambios posteriores se conservan.
+El borrador recuerda el PR y lo que se envió. En la lista aparece como «publicado en el PR #n», o «cambios sin publicar después del PR #n» si lo has seguido editando. Con GitHub conectado, al mostrar la lista se consultan esos PR: los borradores cuyo PR ya está mergeado y que no tienen cambios posteriores se borran solos, porque su contenido ya está en `main`. Los que tienen cambios posteriores se conservan y se pueden seguir publicando.
 
 Por debajo:
 
