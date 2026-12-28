@@ -8,7 +8,9 @@
  * quote, or one item of a list. A position is a field plus a character
  * offset in it (offsets as in inline.js: atoms count as one). Other blocks
  * (code, image, separator, raw) are not fields: the caret never enters them,
- * and they are only removed when a selection spans across them.
+ * and they are only removed when a selection spans across them. A selection
+ * cannot start before the first text, so `all` marks one that takes the whole
+ * post, with the blocks that come before it.
  *
  * Every command takes the document and a selection and returns the new
  * document and selection. When nothing changes it returns the same document
@@ -25,7 +27,8 @@ import { deleteRange, insertText as insertRuns, normalizeRuns, runsLength, slice
  * @typedef {import('./document.js').ListItem} ListItem
  * @typedef {import('./inline.js').Run} Run
  * @typedef {{ block: string, item: number, offset: number }} Pos item is 0 except in lists
- * @typedef {{ anchor: Pos, focus: Pos }} Selection
+ * @typedef {{ anchor: Pos, focus: Pos, all?: boolean }} Selection
+ *   all: every block is selected; anchor and focus are the ends of the text
  * @typedef {{ doc: Doc, selection: Selection }} EditResult
  * @typedef {'char' | 'word'} Unit
  */
@@ -55,7 +58,20 @@ export function caret(pos) {
 
 /** @param {Selection} sel */
 export function isCollapsed(sel) {
-  return samePos(sel.anchor, sel.focus);
+  return !sel.all && samePos(sel.anchor, sel.focus);
+}
+
+/**
+ * Ctrl+A in a post that starts with a block that is not text, where the
+ * browser selects nothing.
+ * @param {Doc} doc
+ * @returns {Selection | null} null when the browser can do it: the post starts with text
+ */
+export function selectAll(doc) {
+  if (!doc.blocks.length || isTextBlock(doc.blocks[0])) return null;
+  const anchor = nearestField(doc, 0, 1);
+  const focus = nearestField(doc, doc.blocks.length - 1, -1);
+  return anchor && focus && { anchor, focus, all: true };
 }
 
 /** @param {Pos} a @param {Pos} b */
@@ -160,6 +176,10 @@ function dropLeadingItems(list, n) {
  * @returns {EditResult}
  */
 export function deleteSelection(doc, selection) {
+  if (selection.all) {
+    const empty = make.paragraph();
+    return { doc: { ...doc, blocks: [empty] }, selection: caret({ block: empty.id, item: 0, offset: 0 }) };
+  }
   const [s, e] = ordered(doc, selection);
   if (s.block === e.block && s.item === e.item) {
     if (s.offset === e.offset) return { doc, selection: caret(s) };
@@ -330,7 +350,7 @@ function leaveList(doc, list, index, item) {
  */
 export function insertLineBreak(doc, selection) {
   const [s] = ordered(doc, selection);
-  if (doc.blocks[blockIndex(doc, s.block)].type === 'heading') return { doc, selection };
+  if (!selection.all && doc.blocks[blockIndex(doc, s.block)].type === 'heading') return { doc, selection };
   const cleared = deleteSelection(doc, selection);
   const pos = cleared.selection.focus;
   const [left, right] = splitRuns(fieldRuns(cleared.doc, pos.block, pos.item), pos.offset);
@@ -603,6 +623,7 @@ export function insertBlocks(doc, selection, pasted) {
  * @returns {Block[]} empty when nothing is selected
  */
 export function sliceSelection(doc, selection) {
+  if (selection.all) return doc.blocks;
   if (isCollapsed(selection)) return [];
   const [s, e] = ordered(doc, selection);
   const si = blockIndex(doc, s.block);
