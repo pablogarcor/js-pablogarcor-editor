@@ -21,7 +21,7 @@ import { metaEdit, metaOf, newPost, referencedImages, updateMeta, validatePost }
 import { imageName, toWebp } from '../media/webp.js';
 import { canForget, describeWhen, fromDraft, publishState, toDraft, worthSaving } from '../storage/draft.js';
 import { client, isConnected } from '../github/connection.js';
-import { deleteDraft, listDrafts, saveDraft } from '../storage/drafts.js';
+import { deleteDraft, listDrafts, saveDraft, updateDraft } from '../storage/drafts.js';
 import { createEditor } from './editor.js';
 import { createMetaForm } from './meta-form.js';
 import { createPublishPanel } from './publish-panel.js';
@@ -319,6 +319,8 @@ function draftItem(draft) {
 const publishButton = byId('publish');
 const publishPanel = createPublishPanel(document, {
   current: () => ({
+    draftId,
+    published,
     doc: editor.getDocument(),
     lang,
     original: opened ? opened.source : null,
@@ -326,14 +328,39 @@ const publishPanel = createPublishPanel(document, {
   }),
   beforeCheck: saveNow,
   setStatus,
-  onPublished({ number, url, branch, doc }) {
-    // The draft remembers what was sent: once the PR is merged it can go,
+  onPublished(id, sent) {
+    // The draft remembers what was sent: the next time, that is what may be
+    // replaced or deleted in the pull request; once merged, the draft can go
     // unless the post changes again (see canForget).
-    published = { number, url, branch, markdown: serializeMarkdown(doc), at: new Date().toISOString() };
-    unsaved = true;
-    void saveNow();
+    if (id === draftId) {
+      published = sent;
+      unsaved = true;
+      void saveNow();
+    } else if (id) {
+      void recordInDraft(id, sent);
+    }
   },
 });
+
+/**
+ * Notes a pull request in the draft of a post that is no longer open: another
+ * one was opened while it was being published.
+ * @param {string} id
+ * @param {import('../storage/draft.js').Published} sent
+ */
+async function recordInDraft(id, sent) {
+  try {
+    await updateDraft(id, (draft) => ({ ...draft, published: sent }));
+    // It may have been opened again meanwhile, from a list without this.
+    if (id === draftId) {
+      published = sent;
+      scheduleSave();
+    }
+    if (!draftsPanel.hidden) await showDrafts({ cleanup: false });
+  } catch (err) {
+    setStatus(`El PR #${sent.number} está abierto, pero no se ha podido anotar en su borrador: ${message(err)}`, 'error');
+  }
+}
 publishButton.addEventListener('click', () => publishPanel.toggle());
 
 draftsButton.addEventListener('click', () => {

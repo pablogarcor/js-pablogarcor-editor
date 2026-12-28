@@ -63,6 +63,7 @@ src/
     ├── toolbar.js    Barra de herramientas y panel de enlaces.
     ├── meta-form.js  Formulario del front matter y avisos de validatePost.
     ├── publish-panel.js  Pantalla de publicación.
+    ├── publish-flow.js  Lo que hace esa pantalla al comprobar y al enviar, sin DOM.
     ├── app.js        Arranque de la página: nuevo, abrir, borradores, imágenes.
     └── editor.css
 index.html          La página del editor.
@@ -172,12 +173,24 @@ Desde el editor, con **Publicar…**:
 3. **Plan.** Si no hay errores, se muestra exactamente qué se enviará: rama, ficheros con su tamaño, mensaje del commit y título del PR. Si cambias el post después, hay que comprobar otra vez.
 4. **Crear la rama y abrir el PR.** Al terminar aparece el enlace al PR. Si sigues editando y vuelves a publicar, se actualiza la misma rama y el mismo PR.
 
+### Volver a publicar
+
+El borrador recuerda qué ficheros envió a cada PR y el hash de cada uno. Con eso, al comprobar:
+- **Lo que sobra se borra.** Si cambias la fecha o una imagen, el PR se queda solo con los ficheros de la última versión. Solo se borra lo que ese borrador envió a ese mismo PR y que no esté en `main`; el plan lo muestra antes.
+- **Los cambios hechos a mano se avisan.** Si un fichero del post ha cambiado en la rama, el aviso lo nombra antes de sobrescribirlo o borrarlo. Si copias el cambio al editor, el aviso desaparece. Los cambios en otros ficheros se conservan.
+- **Un PR cerrado o mergeado no se continúa.** El post vuelve a partir de `main`. Si la rama antigua sigue en el repo, no se toca y se usa `post/<idioma>/<slug>.2` (o `.3`…).
+- **Con otro slug o idioma, el PR es otro.** El anterior sigue abierto y hay que cerrarlo en GitHub: la comprobación lo avisa mientras siga abierto.
+
+Cambiar el idioma o las imágenes después de comprobar también obliga a comprobar otra vez. Si la rama o el PR cambian en GitHub entre la comprobación y el envío, no se escribe nada y se pide comprobar otra vez.
+
+Los borradores publicados con una versión anterior del editor no saben qué enviaron. En ese caso no se borra nada, y el aviso lista los ficheros del PR que se quedan.
+
 El borrador recuerda el PR y lo que se envió. En la lista aparece como «publicado en el PR #n», o «cambios sin publicar después del PR #n» si lo has seguido editando. Con GitHub conectado, al mostrar la lista se consultan esos PR: los borradores cuyo PR ya está mergeado y que no tienen cambios posteriores se borran solos, porque su contenido ya está en `main`. Los que tienen cambios posteriores se conservan.
 
 Por debajo:
 
-1. El editor crea o actualiza la rama `post/<idioma>/<slug>` a partir de `main`.
-2. Sube el `index.md` y las imágenes en **un solo commit**, usando la API de Git Data.
+1. El editor crea la rama `post/<idioma>/<slug>` a partir de `main`, o sigue en ella si tiene un PR abierto.
+2. Sube el `index.md` y las imágenes, y borra lo que sobra, en **un solo commit**, usando la API de Git Data.
 3. Abre un PR contra `main` o reutiliza el que ya exista.
 4. Azure Static Web Apps genera la vista previa del PR, y al hacer merge el post queda publicado.
 

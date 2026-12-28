@@ -26,6 +26,12 @@ editor that publishes posts to pablogarcor/js-pablogarcor-web.
   field once to connect and empties it.
 - Publishing always goes through `preparePublish` (src/hugo/post.js) and the
   plan the user saw. Never write to `main`.
+- `src/editor/publish-flow.js`: what checking and sending a post does, without
+  DOM, tested against `tests/fake-github.js`. `publish-panel.js` only shows it.
+- Publishing again: only a branch with an open pull request is continued;
+  never force-push or delete a branch. A file is deleted from a pull request
+  only if this draft sent it there (`published.files`) and it is not in
+  `main`; anything else in the branch is reported, not touched (`planUpdate`).
 - `src/media/webp.js`: browser only.
 - `src/editor/view.js`: what the page shows, as plain objects. No DOM, so it
   stays testable in Node.

@@ -29,8 +29,13 @@ import { serializeMarkdown } from '../markdown/serialize.js';
  *   images: DraftImage[],
  *   published?: Published | null,
  * }} Draft
- * @typedef {{ number: number, url: string, branch: string, markdown: string, at: string }} Published
- *   the pull request the post was last published to, and the Markdown sent
+ * @typedef {{ number: number, url: string, branch: string, files?: { path: string, sha: string }[] }} SentTo
+ *   a pull request the post was sent to; files: what it was sent there last
+ *   time (missing in drafts saved by older versions)
+ * @typedef {SentTo & { markdown: string, at: string, earlier?: SentTo[] }} Published
+ *   the pull request the post was last published to, and the Markdown sent;
+ *   earlier: other pull requests of this post that were still open then
+ *   (its slug or language changed)
  * @typedef {Omit<Draft, 'updatedAt' | 'title' | 'markdown'> & { doc: Doc }} Session
  */
 
