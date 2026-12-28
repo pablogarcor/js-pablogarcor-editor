@@ -7,6 +7,9 @@
  *  - posts live in content/{en,es}/blog/yyyy/mm/dd/
  *  - a post with images is a leaf bundle: dd/index.md + dd/*.webp
  *  - a post without images may be a single file: dd/<slug>.md
+ *  - "#narrow" at the end of an image path (photo.webp#narrow) shows it
+ *    centred and narrower: portrait photos, phone screenshots. It is not part
+ *    of the file name (layouts/_markup/render-image.html in the blog)
  *  - front matter, in this order: title, date, lastmod, slug, translationKey,
  *    aliases, author, tags, description
  *  - slug is the public URL and must never change once published
@@ -212,6 +215,45 @@ export function checkIdentity(posts, post) {
 }
 
 /**
+ * The file an image path points to: without "./" and without the fragment
+ * ("./photo.webp#narrow" is the file photo.webp). Always compare images with
+ * files through this function.
+ * @param {string} src
+ */
+export function imageFile(src) {
+  return src.replace(/#.*$/, '').replace(/^\.\//, '');
+}
+
+/** @param {string} src */
+export function isNarrow(src) {
+  return src.endsWith('#narrow');
+}
+
+/**
+ * The same image path, shown narrow or at its normal size.
+ * @param {string} src
+ * @param {boolean} narrow
+ */
+export function setNarrow(src, narrow) {
+  if (narrow === isNarrow(src)) return src;
+  return src.replace(/#.*$/, '') + (narrow ? '#narrow' : '');
+}
+
+/**
+ * File names a new image must not get: the ones already loaded and every
+ * .webp the post mentions, now or in the file it was opened from. It searches
+ * the Markdown and not only the images of the model, because blocks kept as
+ * source (<img src="photo.webp">) mention files too.
+ * @param {Doc} doc
+ * @param {{ loaded?: string[], original?: string | null }} [opts]
+ * @returns {string[]}
+ */
+export function takenImageNames(doc, { loaded = [], original = null } = {}) {
+  const mentioned = `${serializeMarkdown(doc)}\n${original ?? ''}`.match(/[a-z0-9-]+\.webp/gi) ?? [];
+  return [...new Set([...loaded, ...mentioned].map((name) => name.toLowerCase()))];
+}
+
+/**
  * Relative image paths a post points to (block images and inline images).
  * @param {Doc} doc
  */
@@ -258,7 +300,7 @@ export function validatePost(doc, { images = [], publishedSlug } = {}) {
 
   const available = new Set(images);
   for (const img of referencedImages(doc)) {
-    const name = img.src.replace(/^\.\//, '');
+    const name = imageFile(img.src);
     if (!available.has(name)) errors.push(`La imagen "${img.src}" no está en el post.`);
     if (!/\.webp$/i.test(name)) warnings.push(`"${img.src}" no es WebP; el resto del blog usa WebP.`);
     if (!img.alt.trim()) warnings.push(`La imagen "${img.src}" no tiene texto alternativo.`);
@@ -277,7 +319,8 @@ export function validatePost(doc, { images = [], publishedSlug } = {}) {
  *   lastmod?: string,
  * }} opts
  *   path: set when editing a post that already exists;
- *   images: new image files to add to the bundle;
+ *   images: new image files to add to the bundle; one that already exists in
+ *   the repository is an error, never an overwrite;
  *   lastmod: when given on an edit, stored as the post's lastmod
  */
 export function planPublish({ doc, lang, existingPaths, path, images = [], lastmod }) {
@@ -291,6 +334,14 @@ export function planPublish({ doc, lang, existingPaths, path, images = [], lastm
     : postLocation({ lang, date: meta.date, slug: meta.slug, bundle: needsBundle, existingPaths });
   if (needsBundle && !location.bundle) {
     throw new Error(`${location.path} es un post de un solo fichero: para añadirle imágenes hay que convertirlo en bundle (carpeta con index.md).`);
+  }
+  const overwritten = images.filter((img) => existingPaths.includes(`${location.dir}/${img.name}`)).map((img) => `"${img.name}"`);
+  if (overwritten.length) {
+    throw new Error(
+      overwritten.length === 1
+        ? `La imagen nueva ${overwritten[0]} se llama igual que un fichero que ya está en main (${location.dir}/) y lo sobrescribiría. Quítala del post y vuelve a añadirla: recibirá otro nombre.`
+        : `Las imágenes nuevas ${overwritten.join(', ')} se llaman igual que ficheros que ya están en main (${location.dir}/) y los sobrescribirían. Quítalas del post y vuelve a añadirlas: recibirán otros nombres.`,
+    );
   }
   /** @type {{ path: string, content: string | Uint8Array }[]} */
   const files = [{ path: location.path, content: serializeMarkdown(finalDoc) }];
@@ -353,7 +404,7 @@ export function preparePublish({ doc, lang, original, images, repo, today = toda
     if (serializeMarkdown(doc) === original) errors.push('No hay cambios que publicar.');
   }
 
-  const used = new Set(referencedImages(doc).map((i) => i.src.replace(/^\.\//, '')));
+  const used = new Set(referencedImages(doc).map((i) => imageFile(i.src)));
   const upload = images.filter((i) => used.has(i.name));
   const unused = images.length - upload.length;
   if (unused) warnings.push(`${unused === 1 ? 'Una imagen añadida ya no se usa' : `${unused} imágenes añadidas ya no se usan`} y no se subirá${unused === 1 ? '' : 'n'}.`);

@@ -61,6 +61,10 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Sin texto alternativo, la lista de avisos lo dice; al escribirlo, el aviso desaparece.
 - [ ] En Firefox, las imágenes también se convierten (si el navegador no sabe codificar WebP, lo dice la barra de estado).
 
+- [ ] Abre un post con una imagen `#narrow` (por ejemplo, `es/blog/2026/06/18`) junto con su `.webp`: la imagen se ve, centrada y más pequeña, y su botón **Estrecha** está marcado.
+- [ ] Pulsa **Estrecha**: la imagen cambia de tamaño, en el Markdown aparece o desaparece `#narrow` y el foco sigue en el botón. ↶ lo deshace.
+- [ ] En ese mismo post, añade otra imagen: se llama `<slug>-2.webp`, no `<slug>.webp`.
+
 ## Barra de herramientas
 
 - [ ] Selecciona texto y pulsa N (o Ctrl+B): queda en negrita y el botón se marca. Otra vez: se quita. Igual con K (Ctrl+I) y `</>` (Ctrl+E).

@@ -6,6 +6,7 @@ import { parseMarkdown } from '../src/markdown/parse.js';
 import { h, renderBlock, renderDocument, renderMeta, renderRuns, summarize } from '../src/editor/view.js';
 import { toDom } from '../src/editor/dom.js';
 import { text } from '../src/model/inline.js';
+import { imageFile } from '../src/hugo/post.js';
 
 const first = (md, opts) => renderBlock(parseMarkdown(md).blocks[0], opts);
 
@@ -76,8 +77,11 @@ test('raw HTML is shown as text, never as markup', () => {
 
 test('images use the URL the page provides, or a placeholder', () => {
   const urls = new Map([['photo.webp', 'blob:local/1']]);
-  const opts = { imageUrl: (src) => urls.get(src.replace(/^\.\//, '')) };
+  const opts = { imageUrl: (src) => urls.get(imageFile(src)) };
   assert.deepEqual(first('![A photo](./photo.webp)', opts).children[0], h('img', { src: 'blob:local/1', alt: 'A photo' }));
+  const narrow = first('![A photo](photo.webp#narrow)', opts);
+  assert.deepEqual(narrow.children[0], h('img', { src: 'blob:local/1', alt: 'A photo' }));
+  assert.equal(narrow.attrs.class, 'block block-image block-image--narrow');
   const missing = first('![Gone](gone.webp)', opts).children[0];
   assert.equal(missing.attrs.class, 'image-missing');
   assert.deepEqual(missing.children, ['Imagen no cargada: Gone']);
@@ -151,6 +155,9 @@ test('editable view: blocks that are not text get controls and a remove button',
   assert.deepEqual(control(code, 'text').children, ['let a\nlet b']);
   assert.equal(control(code, 'text').attrs.rows, '2');
   assert.equal(control(image, 'alt').attrs.value, 'Alt');
+  const pressed = (node) => find(node, (n) => n.attrs?.['data-action'] === 'narrow').attrs['aria-pressed'];
+  assert.equal(pressed(image), 'false');
+  assert.equal(pressed(first('![Alt](a.webp#narrow)', { editable: true })), 'true');
   assert.deepEqual(control(raw, 'source').children, ['| t |\n| - |']);
   for (const node of [code, image, hr, raw]) assert.ok(remove(node), node.attrs.class);
   for (const node of [code, image, hr, raw]) assert.doesNotThrow(() => toDom(node, fakeDocument()));
