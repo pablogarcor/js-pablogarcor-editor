@@ -7,7 +7,7 @@ import { caret } from '../src/model/editing.js';
 import {
   activeMarks,
   blockKindAt,
-  insertBlockAfter,
+  insertBlockAfter, insertImages,
   linkAt,
   normalizeHref,
   removeFixedBlock,
@@ -151,6 +151,20 @@ test('inserting a block after the caret block, or in place of an empty paragraph
   const d = insertBlockAfter(before, caret(at(before, 0, 3)), blocks.hr());
   assert.deepEqual(types(d), ['paragraph', 'hr', 'paragraph']);
   assert.equal(d.selection.focus.block, before.blocks[1].id, 'the caret goes to the existing next paragraph');
+});
+
+test('inserting images: after the caret block, or at the end without a caret', () => {
+  const images = [{ src: 'a.webp', alt: '' }, { src: 'b.webp', alt: '' }];
+  const doc = parseMarkdown('one\n\ntwo\n');
+  const r = insertImages(doc, caret(at(doc, 0, 1)), images);
+  assert.deepEqual(types(r), ['paragraph', 'image', 'image', 'paragraph']);
+  assert.equal(r.first, r.doc.blocks[1].id);
+
+  const end = insertImages(doc, null, images.slice(0, 1));
+  assert.deepEqual(types(end), ['paragraph', 'paragraph', 'image', 'paragraph']);
+
+  const empty = { ...doc, blocks: [blocks.paragraph()] };
+  assert.deepEqual(types(insertImages(empty, null, images.slice(0, 1))), ['image', 'paragraph'], 'a new post');
 });
 
 test('removing an image or a code block', () => {

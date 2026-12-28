@@ -20,7 +20,7 @@ JavaScript puro con módulos ES. Sin dependencias, sin `package.json`, sin paso 
 | Barra de herramientas: negrita, cursiva, código, enlaces, tipo de bloque, insertar y eliminar bloques | Hecho; los comandos se testean en Node |
 | Metadatos: título, idioma, fecha, slug, translationKey, etiquetas, descripción, con las comprobaciones de `validatePost` en vivo | Hecho; las reglas se testean en Node |
 | Pegar HTML (webs, Google Docs) convertido en bloques; imágenes nuevas (botón, arrastrar o pegar) convertidas a WebP | Hecho; el conversor HTML y el pegado se testean en Node, la conversión a WebP solo en el navegador |
-| Borradores locales (IndexedDB), con imágenes, guardados solos | Hecho; el contenido del borrador se testea en Node, IndexedDB solo en el navegador |
+| Borradores locales (IndexedDB), con imágenes, guardados solos | Hecho; el contenido del borrador y cuándo se guarda se testean en Node, IndexedDB solo en el navegador |
 
 ## Estructura
 
@@ -55,6 +55,9 @@ src/
 ├── storage/
 │   ├── draft.js    Qué guarda un borrador y cómo vuelve a ser un post. Sin
 │   │               IndexedDB, se prueba en Node.
+│   ├── draft-saver.js  Cuándo se guarda, qué falta por guardar y qué hacer si
+│   │               falla o si otra pestaña ha cambiado el borrador. Sin DOM.
+│   ├── open-drafts.js  Qué borradores están abiertos en otras pestañas.
 │   └── drafts.js   Borradores en IndexedDB (solo navegador).
 └── editor/         La página.
     ├── view.js       Documento → árbol de objetos planos (vnodes). Sin DOM.
@@ -115,7 +118,11 @@ Debajo se listan en vivo los errores y avisos de `validatePost`: lo que impedir�
 
 ### Borradores
 
-Todo lo que escribes se guarda solo, menos de un segundo después de cada cambio, en IndexedDB: el post (como el Markdown que se publicaría), sus datos, el idioma y sus imágenes. La barra de estado dice cuándo se guardó por última vez. Por eso **Nuevo post** y **Abrir post…** ya no preguntan antes de cambiar de post: el anterior queda en **Borradores**.
+Todo lo que escribes se guarda solo, menos de un segundo después de cada cambio, en IndexedDB: el post (como el Markdown que se publicaría), sus datos, el idioma y sus imágenes. La barra de estado dice cuándo se guardó por última vez. Por eso **Nuevo post** y **Abrir post…** no preguntan antes de cambiar de post: el anterior queda en **Borradores**.
+
+Si no se puede guardar (disco lleno, ventana privada sin IndexedDB…), el error se queda debajo de la barra de estado hasta que un guardado termine bien. Se reintenta con cada cambio y al cambiar de post. Si aun así falla, el editor pide confirmación antes de descartar el texto.
+
+Con el mismo borrador abierto en dos pestañas, la segunda lo avisa al abrirlo. Si lo cambias en las dos, ninguna pisa a la otra: la segunda que guarda pasa a su propio borrador, y su barra dice «guardado aparte». Un borrador abierto en otra pestaña no se puede borrar desde la lista.
 
 - La página de inicio lista los borradores; el botón **Borradores** los muestra en cualquier momento. Borrar uno pide dos clics.
 - Un post nuevo vacío no crea borrador. Un post publicado sin cambios tampoco, y si deshaces todos los cambios, su borrador se borra.
@@ -128,7 +135,9 @@ Todo lo que escribes se guarda solo, menos de un segundo después de cada cambio
 Se añaden con el botón **Imagen…**, arrastrándolas sobre el texto o pegándolas (una captura, por ejemplo). Cada imagen:
 - se convierte a WebP en el navegador (`media/webp.js`, como mucho 1600 px de ancho);
 - recibe un nombre a partir del slug, como hace el blog: `mi-post.webp`, `mi-post-2.webp`…, y nunca el de otra imagen que el post ya cite o citara al abrirlo, tampoco dentro de HTML;
-- se inserta después del bloque donde está el cursor o donde se suelta, con el foco en su texto alternativo.
+- se inserta después del bloque donde está el cursor o donde se suelta, con el foco en su texto alternativo. Si aún no has puesto el cursor en el texto, va al final del post.
+
+Si cambias de post mientras se convierte una imagen, no se añade a ninguno y la barra de estado lo avisa.
 
 El botón **Estrecha** del bloque de imagen añade o quita `#narrow` al final de la ruta (`foto.webp#narrow`). Es la norma del blog para fotos verticales y capturas de móvil: se ven centradas y más pequeñas, también en el editor. `#narrow` no forma parte del nombre del fichero.
 
