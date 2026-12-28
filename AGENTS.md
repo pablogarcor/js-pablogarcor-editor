@@ -23,6 +23,8 @@ editor that publishes posts to pablogarcor/js-pablogarcor-web.
   Image paths may end in `#narrow`, which is not part of the file name:
   compare them with files only through `imageFile`. Name new images with
   `takenImageNames`; a new image never overwrites a file in `main`.
+  A new post with images always gets its own folder (`dd/<slug>/`): `main`
+  does not show the posts of that day that are still in a pull request.
 - `src/github/`: the only code that talks to the network or sees the token.
   `connection.js` keeps it: in memory, or in sessionStorage if the user asks;
   never in localStorage, never in a draft, never in a log. The page reads the
