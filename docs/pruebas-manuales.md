@@ -36,7 +36,6 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Ctrl+Backspace y Ctrl+Supr borran palabra a palabra.
 - [ ] Selecciona desde la mitad de un párrafo hasta la mitad de otro, con una imagen en medio, y pulsa Backspace: se borra todo lo seleccionado, imagen incluida, y los dos trozos quedan unidos.
 - [ ] Ctrl+A y Backspace: queda el primer bloque, vacío, y se puede escribir en él. Límite conocido: una imagen o un bloque de código antes del primer texto o después del último no se borra, porque la selección solo llega hasta los bloques de texto.
-- [ ] Ctrl+X corta (y se puede pegar en otro programa).
 
 ## Deshacer
 
@@ -44,12 +43,22 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Ctrl+Z varias veces hasta el principio: la barra vuelve a «sin cambios».
 - [ ] Ctrl+Shift+Z y Ctrl+Y rehacen. El cursor vuelve a donde estaba.
 
+## Copiar y cortar
+
+- [ ] Corta un párrafo con enlace, negrita, cursiva y código (triple clic y Ctrl+X) y pégalo en otro sitio: el Markdown es el mismo.
+- [ ] Triple clic y Ctrl+X en un párrafo que tiene debajo una imagen, y en otro que tiene debajo un título: lo de debajo se queda como estaba.
+- [ ] Selecciona desde la mitad de un párrafo hasta la mitad de otro, con una imagen, un bloque de código, un separador y una tabla en medio. Ctrl+X y Ctrl+V: el post queda como estaba.
+- [ ] Mueve dos elementos dentro de una lista: siguen siendo elementos de esa lista.
+- [ ] Pega lo copiado en un editor de texto y en Google Docs: se lee bien y, en Docs, conserva los enlaces.
+- [ ] Copia un trozo con una imagen y pégalo en otro post: la imagen no entra y la barra de estado lo dice.
+
 ## Pegar
 
 - [ ] Pega texto con líneas en blanco desde otro programa: cada bloque de texto es un párrafo.
 - [ ] Copia un trozo de una web con títulos, listas, negritas y enlaces, y pégalo en medio de un párrafo: el primer párrafo pegado se une al texto anterior y el último al posterior; el formato se conserva.
 - [ ] Pega desde Google Docs: lo que no es negrita no sale en negrita.
-- [ ] Pega algo con imágenes: no entran, y la barra de estado dice cuántas se han omitido.
+- [ ] Copia de una web un título que no tenga palabras en negrita: en el Markdown sale sin `**`.
+- [ ] Pega algo con imágenes, una tabla, texto tachado o un vídeo incrustado: la barra de estado dice qué falta, y sigue diciéndolo hasta el siguiente cambio.
 - [ ] Ctrl+Shift+V pega sin formato.
 - [ ] Arrastra texto dentro del editor: no pasa nada.
 

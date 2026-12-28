@@ -37,7 +37,8 @@ src/
 │   │                 puros sobre el documento y una selección.
 │   ├── formatting.js Marcas, enlaces, tipo de bloque, insertar y quitar
 │   │                 bloques: los comandos de la barra.
-│   └── from-html.js  HTML pegado → bloques, sin DOM (árbol mínimo).
+│   ├── from-html.js  HTML pegado → bloques, sin DOM (árbol mínimo).
+│   └── clipboard.js  Lo copiado en el editor ⇄ portapapeles.
 ├── markdown/       Markdown ⇄ modelo.
 │   ├── parse.js      Parser de bloques (subconjunto de CommonMark).
 │   ├── inline.js     Parser y serializador inline (algoritmo de CommonMark).
@@ -128,7 +129,21 @@ Se añaden con el botón **Imagen…**, arrastrándolas sobre el texto o pegánd
 - recibe un nombre a partir del slug, como hace el blog: `mi-post.webp`, `mi-post-2.webp`…;
 - se inserta después del bloque donde está el cursor o donde se suelta, con el foco en su texto alternativo.
 
-Las imágenes nuevas se guardan con el borrador hasta que se publiquen (fase 7). Al pegar HTML, sus imágenes no se copian: la barra de estado avisa de cuántas se han omitido para que las añadas como imágenes del post.
+Las imágenes nuevas se guardan con el borrador hasta que se publiquen (fase 7). Al pegar HTML, sus imágenes no se copian: la barra de estado dice cuántas faltan para que las añadas como imágenes del post.
+
+### Copiar y pegar
+
+Al copiar o cortar, el editor pone tres formatos en el portapapeles (`model/clipboard.js`): uno propio con los bloques, que no pierde nada, y HTML y texto para otros programas. En estos dos, una imagen es `[Imagen: texto alternativo]`.
+
+Cualquier web puede escribir el formato propio, así que al pegarlo se comprueba entero, y los enlaces pasan por un filtro que quita los no seguros. Además:
+
+| Pegas en | Imágenes | Markdown sin editar y HTML en línea |
+| --- | --- | --- |
+| El mismo post | Se conservan | Se conservan |
+| Otro post, sin recargar la página | Se omiten, con aviso | Se conservan |
+| Otra pestaña, o tras recargar | Se omiten, con aviso | Quedan como código o texto, con aviso |
+
+De una web se pierden, con aviso, las imágenes, las tablas (queda su texto, un párrafo por celda), el tachado, los formularios, el contenido incrustado y los enlaces no admitidos. Los iconos SVG se omiten sin decirlo.
 
 ### Cómo funciona la edición
 
@@ -142,7 +157,8 @@ Toda la zona de texto es un único `contenteditable`. El navegador nunca modific
 | Supr al final | Une con el bloque siguiente si es de texto. |
 | Ctrl+Backspace / Ctrl+Supr | Borra una palabra. |
 | Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y | Deshacer y rehacer. La escritura seguida en un bloque es un solo paso. |
-| Pegar | Con formato (de una web o de Google Docs): párrafos, títulos, listas, citas, código, negrita, cursiva y enlaces seguros; las imágenes y el resto se descartan. Sin formato: las líneas en blanco separan párrafos. |
+| Pegar | Con formato (de una web o de Google Docs): párrafos, títulos, listas, citas, código, negrita, cursiva y enlaces seguros; un título no se pega en negrita. Si algo no se puede conservar, la barra de estado lo dice hasta el siguiente cambio. Sin formato: las líneas en blanco separan párrafos. |
+| Copiar / Cortar | Conserva todo al pegar en el mismo post (ver «Copiar y pegar»). |
 | Ctrl+B / Ctrl+I / Ctrl+E | Negrita, cursiva, código. Sin nada seleccionado, se aplica a lo que escribas a continuación. |
 | Ctrl+K | Enlace sobre la selección, o cambiar el enlace en el que está el cursor. Solo admite `https://`, `http://`, `mailto:` y rutas (`/…`, `#…`); un dominio sin protocolo recibe `https://`. |
 
