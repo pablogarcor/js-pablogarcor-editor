@@ -19,11 +19,13 @@ import { parseMarkdown } from '../markdown/parse.js';
 import { serializeMarkdown } from '../markdown/serialize.js';
 import { imageFile, metaEdit, metaOf, newPost, referencedImages, takenImageNames, updateMeta, validatePost } from '../hugo/post.js';
 import { imageName, toWebp } from '../media/webp.js';
-import { canForget, describeWhen, fromDraft, publishState, worthSaving } from '../storage/draft.js';
+import { canForget, describeWhen, fromDraft, publishState, toDraft, worthSaving } from '../storage/draft.js';
+import { draftFileName, draftFromFile, draftToFile } from '../storage/draft-file.js';
 import { createDraftSaver } from '../storage/draft-saver.js';
 import { client, isConnected } from '../github/connection.js';
 import { deleteDraft, getDraft, listDrafts, saveDraft, updateDraft } from '../storage/drafts.js';
 import { createOpenDrafts } from '../storage/open-drafts.js';
+import { keepStorage } from '../storage/persistence.js';
 import { createEditor } from './editor.js';
 import { createMetaForm } from './meta-form.js';
 import { createPublishPanel } from './publish-panel.js';
@@ -52,6 +54,7 @@ const sourceView = byId('source');
 const draftsButton = byId('drafts');
 const draftsPanel = byId('drafts-panel');
 const draftsList = byId('drafts-list');
+const draftsAtRisk = byId('drafts-at-risk');
 
 /** The images of the post being edited, by file name. */
 let images = /** @type {Map<string, PostImage>} */ (new Map());
@@ -177,10 +180,24 @@ function currentSession(id) {
 /** A save ended, well or badly. */
 function onSaveState() {
   // Saved apart from another tab: this tab now has another draft open.
-  const { id } = saver.state();
+  const { id, stored } = saver.state();
   if (id) openDrafts.hold(id);
+  if (stored) protectDrafts();
   refresh();
   if (!draftsPanel.hidden) void showDrafts({ cleanup: false });
+}
+
+let protecting = false;
+/**
+ * Once there is a draft to lose, asks the browser to keep it. Nothing waits
+ * for the answer: Firefox asks the user, who may take a while.
+ */
+function protectDrafts() {
+  if (protecting) return;
+  protecting = true;
+  void keepStorage().then((kept) => {
+    draftsAtRisk.hidden = kept;
+  });
 }
 
 /**
@@ -294,6 +311,14 @@ function draftItem(draft) {
     openDraft(draft.id).catch((err) => setStatus(`No se ha podido abrir el borrador: ${message(err)}`, 'error'));
   });
 
+  const downloadButton = document.createElement('button');
+  downloadButton.type = 'button';
+  downloadButton.className = 'button';
+  downloadButton.textContent = 'Descargar';
+  downloadButton.addEventListener('click', () => {
+    downloadDraft(draft.id).catch((err) => setStatus(`No se ha podido descargar el borrador: ${message(err)}`, 'error'));
+  });
+
   const removeButton = document.createElement('button');
   removeButton.type = 'button';
   removeButton.className = 'button';
@@ -319,7 +344,7 @@ function draftItem(draft) {
     }
   });
 
-  li.append(info, openButton, removeButton);
+  li.append(info, openButton, downloadButton, removeButton);
   return li;
 }
 
@@ -334,9 +359,66 @@ async function openDraft(id) {
     await startSession(fromDraft(draft), draft.updatedAt);
     return;
   }
+  await draftIsGone();
+}
+
+/** The list showed a draft that another tab has deleted. */
+async function draftIsGone() {
   await showDrafts({ cleanup: false });
   showNotice('Ese borrador ya no existe: se ha borrado en otra pestaña.');
 }
+
+/**
+ * Downloads a copy of a draft. The open one is taken from the page, not from
+ * the browser's storage: it is up to date even if it cannot be saved.
+ * @param {string} id
+ */
+async function downloadDraft(id) {
+  const open = saver.state();
+  // Its date is the one of its last change, not the one of the download.
+  const changedAt = open.savedAt && !open.pending ? new Date(open.savedAt) : new Date();
+  const draft = id === open.id ? toDraft(currentSession(id), changedAt) : await getDraft(id);
+  if (!draft) {
+    await draftIsGone();
+    return;
+  }
+  const url = URL.createObjectURL(await draftToFile(draft));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = draftFileName(draft);
+  link.click();
+  // The download reads the URL after the click.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  setStatus(`Copia descargada: ${link.download}`);
+}
+
+/**
+ * Adds downloaded drafts to the list. Each one is a new draft: loading a copy
+ * never changes the drafts that are already here, nor the open post.
+ * @param {File[]} files
+ */
+async function loadDrafts(files) {
+  const failed = [];
+  for (const file of files) {
+    try {
+      const draft = await draftFromFile(file, crypto.randomUUID());
+      await saveDraft(draft, null);
+      protectDrafts();
+    } catch (err) {
+      failed.push(`${file.name}: ${message(err)}`);
+    }
+  }
+  await showDrafts({ cleanup: false });
+  if (failed.length) showNotice(`No se ha podido cargar ${failed.join(' · ')}`);
+  else setStatus(files.length === 1 ? 'Copia cargada: está en Borradores.' : `${files.length} copias cargadas: están en Borradores.`);
+}
+
+const draftFileInput = /** @type {HTMLInputElement} */ (byId('draft-file'));
+draftFileInput.addEventListener('change', () => {
+  const files = [...(draftFileInput.files ?? [])];
+  draftFileInput.value = '';
+  if (files.length) void loadDrafts(files);
+});
 
 const publishButton = byId('publish');
 const publishPanel = createPublishPanel(document, {
@@ -506,7 +588,9 @@ window.addEventListener('beforeunload', (event) => {
 // The start page lists the drafts, if there are any.
 listDrafts()
   .then((drafts) => {
-    if (drafts.length) void showDrafts();
+    if (!drafts.length) return;
+    void showDrafts();
+    protectDrafts();
   })
   .catch(() => {
     // Without IndexedDB (a private window in some browsers) the editor still works, without drafts.

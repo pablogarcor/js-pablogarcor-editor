@@ -299,6 +299,7 @@ button.button { font: inherit; color: inherit; }
 .drafts li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-top: 1px solid var(--line); }
 .drafts li > div { flex: 1 1 16rem; }
 .drafts .button { font-size: 0.85rem; }
+.drafts > .button { margin-top: 0.6rem; }
 .drafts .button[data-armed="true"] { color: var(--danger); border-color: var(--danger); }
 .drafts .button:disabled { opacity: 0.5; cursor: default; }
 

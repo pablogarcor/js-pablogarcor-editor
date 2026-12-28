@@ -84,8 +84,13 @@
     </section>
     <section id="drafts-panel" class="drafts" aria-label="Borradores" hidden>
       <h2>Borradores</h2>
-      <p class="hint">Se guardan solos en este navegador mientras escribes, con sus imágenes.</p>
+      <p class="hint">Se guardan solos en este navegador mientras escribes, con sus imágenes. <strong>Descargar</strong> guarda una copia en tu equipo, que puedes cargar en otro navegador o puerto.</p>
+      <p id="drafts-at-risk" class="hint" hidden>El navegador no garantiza conservarlos: puede borrarlos si le falta espacio. Descarga una copia de los que te importen.</p>
       <ul id="drafts-list"></ul>
+      <label class="button">
+        Cargar copia…
+        <input id="draft-file" class="visually-hidden" type="file" accept=".zip" multiple>
+      </label>
     </section>
     <div id="empty" class="empty">
       <p>Empieza un post nuevo o abre uno de tu copia local del blog, por ejemplo <code>content/es/blog/2026/07/31/index.md</code>.</p>
