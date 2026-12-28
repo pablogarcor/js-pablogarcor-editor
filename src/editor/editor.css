@@ -68,6 +68,7 @@ body {
 
 #status { margin: 0; color: var(--muted); }
 #status[data-kind="error"] { color: var(--danger); }
+#save-error { margin: 0; flex-basis: 100%; }
 
 main {
   max-width: 46rem;

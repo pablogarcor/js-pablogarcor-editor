@@ -643,27 +643,18 @@ export function createEditor(
       apply({ doc: change(history.present.doc), selection: sel }, sel, { group, select: false });
     },
     /**
-     * Inserts image blocks after the block at `at` (or the caret), and puts
-     * the focus in the alt text of the first one.
+     * Inserts image blocks after the block at `at` (or the caret, or at the
+     * end of the post if there is none), and puts the focus in the alt text
+     * of the first one.
      * @param {{ src: string, alt: string }[]} images
      * @param {Selection | null} [at]
      */
     insertImages(images, at = null) {
-      let sel = valid(at) ?? currentSelection();
-      if (!sel || !images.length) return;
-      const before = sel;
-      let doc = history.present.doc;
-      const created = images.map((img) => make.image(img));
-      for (const block of created) {
-        const r = format.insertBlockAfter(doc, sel, block);
-        doc = r.doc;
-        sel = edit.caret({ block: block.id, item: 0, offset: 0 });
-      }
-      const last = created[created.length - 1];
-      const index = doc.blocks.findIndex((b) => b.id === last.id);
-      const next = doc.blocks[index + 1];
-      apply({ doc, selection: next && edit.isTextBlock(next) ? edit.caret({ block: next.id, item: 0, offset: 0 }) : null }, before);
-      const input = blockElement(created[0].id)?.querySelector('[data-control="alt"]');
+      if (!images.length) return;
+      const sel = valid(at) ?? currentSelection();
+      const result = format.insertImages(history.present.doc, sel, images);
+      apply(result, sel);
+      const input = blockElement(result.first)?.querySelector('[data-control="alt"]');
       if (input instanceof HTMLInputElement) input.focus();
     },
     /** Gives the focus back to the text, where it was. */
