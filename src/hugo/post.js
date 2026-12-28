@@ -32,6 +32,8 @@ export const LANGS = /** @type {const} */ (['en', 'es']);
 export const AUTHOR = 'Pablo Garcia Ortega';
 export const FIELD_ORDER = ['title', 'date', 'lastmod', 'slug', 'translationKey', 'aliases', 'author', 'tags', 'description'];
 export const TIME_ZONE = 'Europe/Madrid';
+/** Longest title of a new English post: with the site's suffix, the <title> stays within 70. */
+export const EN_TITLE_LIMIT = 48;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -275,17 +277,20 @@ export function referencedImages(doc) {
 /**
  * Checks a post before publishing.
  * @param {Doc} doc
- * @param {{ images?: string[], publishedSlug?: string }} [opts]
+ * @param {{ images?: string[], publishedSlug?: string, newPostLang?: string }} [opts]
  *   images: file names that will be in the bundle (already there or new);
  *   publishedSlug: the slug the post had when it was opened, if it was
- *   already published
+ *   already published;
+ *   newPostLang: the language of a new post; leave it out for a published one
  * @returns {Report}
  */
-export function validatePost(doc, { images = [], publishedSlug } = {}) {
+export function validatePost(doc, { images = [], publishedSlug, newPostLang } = {}) {
   const meta = metaOf(doc);
   const errors = [];
   const warnings = [];
   if (!meta.title || !String(meta.title).trim()) errors.push('Falta el título.');
+  const titleLength = [...String(meta.title ?? '').trim()].length;
+  if (newPostLang === 'en' && titleLength > EN_TITLE_LIMIT) warnings.push(`El título tiene ${titleLength} caracteres; en los posts en inglés, como mucho ${EN_TITLE_LIMIT}.`);
   if (!DATE.test(String(meta.date ?? ''))) errors.push('La fecha debe tener el formato AAAA-MM-DD.');
   if (meta.lastmod !== undefined && !DATE.test(String(meta.lastmod))) errors.push('lastmod debe tener el formato AAAA-MM-DD.');
   if (!SLUG.test(String(meta.slug ?? ''))) errors.push('El slug solo admite minúsculas, números y guiones.');
@@ -411,7 +416,7 @@ export function preparePublish({ doc, lang, original, images, repo, today = toda
 
   const dir = path ? path.replace(/\/[^/]+$/, '') : null;
   const inRepo = dir ? repo.paths.filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1)) : [];
-  const checks = validatePost(doc, { images: [...inRepo, ...upload.map((i) => i.name)], publishedSlug });
+  const checks = validatePost(doc, { images: [...inRepo, ...upload.map((i) => i.name)], publishedSlug, newPostLang: original === null ? postLang : undefined });
   errors.push(...checks.errors);
   warnings.push(...checks.warnings);
 

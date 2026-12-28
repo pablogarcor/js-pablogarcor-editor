@@ -110,7 +110,8 @@ Encima del texto está el formulario del front matter. En un post nuevo:
 - el slug sigue al título (con `slugify`) hasta que lo escribes a mano, y el translationKey sigue al slug; si vacías el campo, vuelve a seguirlo;
 - la fecha es la de hoy en Europe/Madrid y el autor es fijo;
 - las etiquetas se escriben separadas por comas y se guardan como lista, sin repetidas;
-- la descripción cuenta caracteres hasta 160.
+- la descripción cuenta caracteres hasta 160;
+- en inglés, un título de más de 48 caracteres da un aviso, que no impide publicar.
 
 En un post abierto, el slug y el translationKey no se pueden cambiar: el slug es la URL publicada. Editar un campo reescribe solo su línea del front matter.
 

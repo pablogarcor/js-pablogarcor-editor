@@ -64,6 +64,15 @@ test('validation before publishing', () => {
   assert.ok(validatePost(renamed, { images: ['screenshot.png'], publishedSlug: 'a-post' }).errors.some((e) => e.includes('slug')));
 });
 
+test('a long title is a warning only in a new English post', () => {
+  const titled = (/** @type {number} */ n) => newPost({ lang: 'en', title: 'a'.repeat(n), date: '2026-11-03', tags: ['Linux'], description: 'Short.' });
+  const about = (/** @type {number} */ n, /** @type {string | undefined} */ newPostLang) => validatePost(titled(n), { newPostLang }).warnings.filter((w) => w.includes('título'));
+  assert.deepEqual(about(48, 'en'), []);
+  assert.deepEqual(about(49, 'en'), ['El título tiene 49 caracteres; en los posts en inglés, como mucho 48.']);
+  assert.deepEqual(about(49, 'es'), []);
+  assert.deepEqual(about(49, undefined), [], 'a published post');
+});
+
 test('publish plan for a new post with an image', () => {
   let doc = newPost({ lang: 'en', title: 'Fixing things', date: '2026-11-03', tags: ['DIY'], description: 'How.' });
   doc = insertBlock(doc, 0, blocks.image({ src: 'broken-part.webp', alt: 'The broken part' }));

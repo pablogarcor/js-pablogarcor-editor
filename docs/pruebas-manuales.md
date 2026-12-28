@@ -103,6 +103,7 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Escribe el slug a mano: deja de seguir al título; el translationKey sigue al slug. Vacía el slug: vuelve a seguir al título.
 - [ ] Etiquetas `a, b, A,`: mientras escribes no se borra la coma; al salir del campo quedan `a, b`.
 - [ ] La descripción muestra el contador y se pone en rojo pasados 160 caracteres (aviso en la lista).
+- [ ] En un post nuevo en inglés, escribe un título de más de 48 caracteres: aparece un aviso en la lista. Cambia el idioma a español: desaparece.
 - [ ] Ctrl+Z en el texto deshace también los cambios del formulario, y los campos se actualizan.
 - [ ] Abre un post publicado: slug y translationKey son de solo lectura y no aparece el idioma. Cambia el título: en el panel Markdown solo cambia la línea `title:`.
 
