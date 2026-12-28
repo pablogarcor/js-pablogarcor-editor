@@ -7,8 +7,8 @@
  * every real post of the blog.
  *
  * Inline runs are rendered one by one, each wrapped in its marks (link >
- * strong > em > code, outermost first). Phase 2 maps DOM selections back to
- * run offsets, and one element per run keeps that mapping simple.
+ * strong > em > code, outermost first). selection.js maps DOM selections
+ * back to model offsets, and one element per run keeps that mapping simple.
  *
  * Links are not rendered as <a>: inside an editor a click must not navigate.
  * The target is shown as the element's title.

@@ -7,9 +7,11 @@
  * shows, live, what would be written.
  *
  * Every change is saved as a draft in this browser (IndexedDB) a moment
- * later, images included (storage/draft-saver.js). Closing the tab or
- * switching posts saves first, and asks if that is not possible. "Publicar…" sends the post to a branch of the blog repository
- * and opens a pull request (publish-panel.js).
+ * later, images included (storage/draft-saver.js). Switching posts saves
+ * first, and asks if that is not possible. Closing the tab with something
+ * unsaved starts a save and makes the browser ask before leaving.
+ * "Publicar…" sends the post to a branch of the blog repository and opens a
+ * pull request (publish-panel.js).
  *
  * To open a post, the user picks its .md file and, optionally, its images in
  * the same dialog. Images are shown through blob: URLs.
