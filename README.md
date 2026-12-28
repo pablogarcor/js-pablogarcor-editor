@@ -125,8 +125,10 @@ Todo lo que escribes se guarda solo, menos de un segundo después de cada cambio
 
 Se añaden con el botón **Imagen…**, arrastrándolas sobre el texto o pegándolas (una captura, por ejemplo). Cada imagen:
 - se convierte a WebP en el navegador (`media/webp.js`, como mucho 1600 px de ancho);
-- recibe un nombre a partir del slug, como hace el blog: `mi-post.webp`, `mi-post-2.webp`…;
+- recibe un nombre a partir del slug, como hace el blog: `mi-post.webp`, `mi-post-2.webp`…, y nunca el de otra imagen que el post ya cite o citara al abrirlo, tampoco dentro de HTML;
 - se inserta después del bloque donde está el cursor o donde se suelta, con el foco en su texto alternativo.
+
+El botón **Estrecha** del bloque de imagen añade o quita `#narrow` al final de la ruta (`foto.webp#narrow`). Es la norma del blog para fotos verticales y capturas de móvil: se ven centradas y más pequeñas, también en el editor. `#narrow` no forma parte del nombre del fichero.
 
 Las imágenes nuevas se guardan con el borrador hasta que se publiquen (fase 7). Al pegar HTML, sus imágenes no se copian: la barra de estado avisa de cuántas se han omitido para que las añadas como imágenes del post.
 
@@ -148,7 +150,7 @@ Toda la zona de texto es un único `contenteditable`. El navegador nunca modific
 
 La barra cambia el tipo de bloque (párrafo, títulos 2 a 4, cita, lista, lista numerada) de todo lo seleccionado; en una lista, solo de los elementos seleccionados. Elegir el tipo que ya tiene lo devuelve a párrafo. Varios párrafos convertidos en lista forman una sola lista, que se une a la lista vecina del mismo tipo.
 
-Los bloques que no son texto se editan con sus propios controles: el lenguaje y el código de un bloque de código, el texto alternativo de una imagen, el Markdown de un bloque sin editar. Todos tienen un botón × para eliminarlos. La barra inserta separadores y bloques de código después del bloque del cursor. La composición de teclado (teclas muertas, métodos de entrada) no se puede cancelar: mientras dura, el navegador edita el DOM, y al terminar se aplica el texto al modelo y se repinta.
+Los bloques que no son texto se editan con sus propios controles: el lenguaje y el código de un bloque de código, el texto alternativo de una imagen y si es estrecha, el Markdown de un bloque sin editar. Todos tienen un botón × para eliminarlos. La barra inserta separadores y bloques de código después del bloque del cursor. La composición de teclado (teclas muertas, métodos de entrada) no se puede cancelar: mientras dura, el navegador edita el DOM, y al terminar se aplica el texto al modelo y se repinta.
 
 Las pruebas que dependen del navegador están en [`docs/pruebas-manuales.md`](docs/pruebas-manuales.md).
 
@@ -168,7 +170,7 @@ Desde el editor, con **Publicar…**:
    - los errores y avisos de `validatePost` (título, fecha, slug, imágenes, texto alternativo…);
    - los de `checkIdentity` contra los posts de `main` (slug repetido, translationKey repetido, traducción enlazada);
    - en un post publicado: que esté en `main` tal como lo abriste (si no, toca `git pull` en tu copia del blog), que tenga cambios, y su ruta e idioma, que salen del repo. Se le pone `lastmod` de hoy;
-   - solo se suben las imágenes nuevas que el post sigue usando.
+   - solo se suben las imágenes nuevas que el post sigue usando, y ninguna puede llamarse como un fichero que ya esté en `main`: sería sobrescribirlo.
 3. **Plan.** Si no hay errores, se muestra exactamente qué se enviará: rama, ficheros con su tamaño, mensaje del commit y título del PR. Si cambias el post después, hay que comprobar otra vez.
 4. **Crear la rama y abrir el PR.** Al terminar aparece el enlace al PR. Si sigues editando y vuelves a publicar, se actualiza la misma rama y el mismo PR.
 
@@ -226,7 +228,8 @@ Qué se comprueba:
   - escribirlo sin tocar devuelve el mismo fichero byte a byte;
   - cada bloque escrito desde el modelo se verifica;
   - el post entero escrito desde el modelo da los mismos bloques y el mismo front matter;
-  - el estilo de la casa es estable.
+  - el estilo de la casa es estable;
+  - con una edición mínima se puede volver a publicar, y sus imágenes conservan la ruta, con `#narrow` incluido.
 
   Estado actual: 23/23 posts sin pérdidas. 14/23 salen idénticos escritos desde el modelo y 741/767 bloques también. El resto difiere solo en espacios al final de línea, dobles líneas en blanco y `_cursiva_` frente a `*cursiva*`.
 - **`fuzz.test.js`**: 3000 bloques aleatorios con marcas mezcladas y los caracteres que suelen romper Markdown. Con semilla fija, así que un fallo se puede reproducir. En desarrollo se pasó con 150.000 casos sin fallos.
