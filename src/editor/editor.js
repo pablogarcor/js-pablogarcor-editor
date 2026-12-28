@@ -21,6 +21,7 @@
  *    control does not lose focus.
  */
 
+import { isNarrow, setNarrow } from '../hugo/post.js';
 import { blocks as make, createDocument, findBlock, updateBlock } from '../model/document.js';
 import * as edit from '../model/editing.js';
 import * as format from '../model/formatting.js';
@@ -454,14 +455,30 @@ export function createEditor(
   }
 
   root.addEventListener('click', (event) => {
-    const button = event.target instanceof Element ? event.target.closest('[data-action="remove"]') : null;
+    const button = event.target instanceof Element ? event.target.closest('[data-action]') : null;
     const id = button?.closest('[data-block-id]')?.getAttribute('data-block-id');
-    if (!id) return;
+    if (!button || !id) return;
     event.preventDefault();
+    if (button.getAttribute('data-action') === 'narrow') {
+      toggleNarrow(id);
+      return;
+    }
     const result = format.removeFixedBlock(history.present.doc, id);
     root.focus();
     apply(result, valid(lastSelection));
   });
+
+  /** @param {string} id an image block */
+  function toggleNarrow(id) {
+    const { doc } = history.present;
+    const block = findBlock(doc, id);
+    if (block?.type !== 'image') return;
+    const sel = valid(lastSelection);
+    apply({ doc: updateBlock(doc, id, { src: setNarrow(block.src, !isNarrow(block.src)) }), selection: sel }, sel, { select: false });
+    // The block was rendered again: give the focus back to its button.
+    const button = blockElement(id)?.querySelector('[data-action="narrow"]');
+    if (button instanceof HTMLElement) button.focus();
+  }
 
   root.ownerDocument.addEventListener('selectionchange', () => {
     if (composition || !hasFocus()) return;

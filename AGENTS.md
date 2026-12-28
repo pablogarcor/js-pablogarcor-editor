@@ -19,7 +19,10 @@ editor that publishes posts to pablogarcor/js-pablogarcor-web.
 - `src/model/` and `src/markdown/`: no DOM, no network. They must stay
   testable in Node.
 - `src/hugo/post.js`: the only place that knows the blog's conventions
-  (paths, front matter order, slug, translationKey).
+  (paths, front matter order, slug, translationKey, `#narrow` images).
+  Image paths may end in `#narrow`, which is not part of the file name:
+  compare them with files only through `imageFile`. Name new images with
+  `takenImageNames`; a new image never overwrites a file in `main`.
 - `src/github/`: the only code that talks to the network or sees the token.
   `connection.js` keeps it: in memory, or in sessionStorage if the user asks;
   never in localStorage, never in a draft, never in a log. The page reads the
@@ -77,6 +80,7 @@ TypeScript files).
 (or `BLOG_DIR`). Any change to `src/markdown/` must keep these green:
 
 - `corpus.test.js`: lossless round trip of every post, verified blocks,
-  stable canonical output.
+  stable canonical output, and every post can be published again after an
+  edit.
 - `fuzz.test.js`: random inline content must round-trip. If it finds a
   failure, fix the serializer; do not narrow the generator.

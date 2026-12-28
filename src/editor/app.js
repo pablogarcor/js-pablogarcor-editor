@@ -17,7 +17,7 @@
 
 import { parseMarkdown } from '../markdown/parse.js';
 import { serializeMarkdown } from '../markdown/serialize.js';
-import { metaEdit, metaOf, newPost, referencedImages, updateMeta, validatePost } from '../hugo/post.js';
+import { imageFile, metaEdit, metaOf, newPost, referencedImages, takenImageNames, updateMeta, validatePost } from '../hugo/post.js';
 import { imageName, toWebp } from '../media/webp.js';
 import { canForget, describeWhen, fromDraft, publishState, toDraft, worthSaving } from '../storage/draft.js';
 import { client, isConnected } from '../github/connection.js';
@@ -71,12 +71,9 @@ let unsaved = false;
 let savedAt = /** @type {Date | null} */ (null);
 let saveTimer = 0;
 
-/** @param {string} src */
-const localName = (src) => src.replace(/^\.\//, '');
-
 const toolbar = createToolbar(document, () => editor, setStatus);
 const editor = createEditor(surface, {
-  imageUrl: (src) => images.get(localName(src))?.url,
+  imageUrl: (src) => images.get(imageFile(src))?.url,
   onChange: (doc) => {
     dirty = opened ? serializeMarkdown(doc) !== opened.source : true;
     scheduleSave();
@@ -122,7 +119,7 @@ function refresh() {
   const raw = doc.blocks.filter((b) => b.type === 'raw').length;
   if (raw) parts.push(`${raw} sin editar`);
   if (opened) parts.push(dirty ? 'con cambios' : 'sin cambios');
-  const missing = referencedImages(doc).filter((img) => !images.has(localName(img.src))).length;
+  const missing = referencedImages(doc).filter((img) => !images.has(imageFile(img.src))).length;
   if (missing) parts.push(`${missing} ${missing === 1 ? 'imagen sin cargar' : 'imágenes sin cargar'}`);
   if (unsaved) parts.push('guardando borrador…');
   else if (draftStored && savedAt) parts.push(`borrador guardado ${describeWhen(savedAt.toISOString())}`);
@@ -354,7 +351,7 @@ async function addImages(files, at) {
   if (!picked.length) return;
   const doc = editor.getDocument();
   const slug = String(metaOf(doc).slug ?? '');
-  const taken = [...images.keys(), ...referencedImages(doc).map((i) => localName(i.src))];
+  const taken = takenImageNames(doc, { loaded: [...images.keys()], original: opened?.source });
   /** @type {{ src: string, alt: string }[]} */
   const added = [];
   for (const [i, file] of picked.entries()) {

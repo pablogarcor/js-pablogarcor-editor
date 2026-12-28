@@ -126,6 +126,8 @@ code, pre { font-family: var(--mono); font-size: 0.88em; }
 
 .block-image { margin: 1.5rem 0; }
 .block-image img, .block img { max-width: 100%; height: auto; border-radius: 6px; }
+/* "#narrow": same limits as the blog (448 x 560 px, centred) */
+.block-image--narrow img { display: block; margin: 0 auto; max-width: min(100%, 448px); max-height: 560px; }
 .block-image figcaption { color: var(--muted); font-size: 0.85rem; }
 
 .image-missing {
@@ -218,6 +220,16 @@ button.button { font: inherit; color: inherit; }
   resize: vertical;
   field-sizing: content;
 }
+.block-toggle {
+  font: inherit;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.block-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .block-remove {
   margin-left: auto;
   border: 1px solid transparent;

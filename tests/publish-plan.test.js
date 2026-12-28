@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { postRef, preparePublish } from '../src/hugo/post.js';
+import { imageFile, isNarrow, postRef, preparePublish, setNarrow, takenImageNames } from '../src/hugo/post.js';
 import { parseMarkdown } from '../src/markdown/parse.js';
 import { caret, insertText } from '../src/model/editing.js';
-import { blocks, insertBlock } from '../src/model/document.js';
+import { blocks, insertBlock, updateBlock } from '../src/model/document.js';
+import { serializeMarkdown } from '../src/markdown/serialize.js';
+import { imageName } from '../src/media/webp.js';
 
 const fm = (fields) => `---\n${Object.entries(fields).map(([k, v]) => `${k}: ${Array.isArray(v) ? JSON.stringify(v) : `"${v}"`}`).join('\n')}\n---\n`;
 const published = fm({ title: 'Hazme CASIO', slug: 'hazme-casio', translationKey: 'hazme-casio', tags: ['a'], description: 'd' }).replace('---\n', '---\ndate: 2026-06-18\n') + '\nTexto.\n\n![Reloj](hazme-casio.webp)\n';
@@ -75,4 +77,59 @@ test('validatePost errors block the plan', () => {
   assert.equal(r.plan, null);
   assert.ok(r.errors.includes('Falta el título.'));
   assert.ok(r.errors.includes('El post está vacío.'));
+});
+
+test('#narrow is not part of the file name', () => {
+  assert.equal(imageFile('./foto.webp#narrow'), 'foto.webp');
+  assert.equal(imageFile('foto.webp'), 'foto.webp');
+  assert.equal(setNarrow('foto.webp', true), 'foto.webp#narrow');
+  assert.equal(setNarrow('foto.webp#narrow', true), 'foto.webp#narrow');
+  assert.equal(setNarrow('./foto.webp#narrow', false), './foto.webp');
+  assert.equal(isNarrow('foto.webp#narrow'), true);
+  assert.equal(isNarrow('narrow.webp'), false);
+});
+
+test('a new image cited with #narrow is uploaded under its file name', () => {
+  const doc = newDoc({ title: 'Nuevo', slug: 'nuevo', translationKey: 'nuevo', tags: ['x'], description: 'd' }, '![Foto](nuevo.webp#narrow)');
+  const r = preparePublish({ doc, lang: 'es', original: null, images: [image('nuevo.webp')], repo });
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(r.plan.files.map((f) => f.path), ['content/es/blog/2026/11/05/index.md', 'content/es/blog/2026/11/05/nuevo.webp']);
+  assert.match(r.plan.files[0].content, /!\[Foto\]\(nuevo\.webp#narrow\)/);
+});
+
+test('marking an image as narrow and back only changes its path', () => {
+  const doc = parseMarkdown(published);
+  const img = doc.blocks.find((b) => b.type === 'image');
+  const narrow = updateBlock(doc, img.id, { src: setNarrow(img.src, true) });
+  assert.equal(serializeMarkdown(narrow), published.replace('hazme-casio.webp', 'hazme-casio.webp#narrow'));
+  assert.equal(serializeMarkdown(updateBlock(narrow, img.id, { src: setNarrow('hazme-casio.webp#narrow', false) })), published);
+});
+
+test('a new image never gets a name the post already mentions', () => {
+  const named = (body, opts) => imageName('n', takenImageNames(parseMarkdown(body), opts));
+  assert.equal(named('Hola.\n'), 'n.webp');
+  assert.equal(named('![a](n.webp)\n'), 'n-2.webp');
+  assert.equal(named('![a](./n.webp#narrow)\n'), 'n-2.webp');
+  assert.equal(named('Texto ![a](n.webp#narrow) y ![b](n-2.webp).\n'), 'n-3.webp');
+  assert.equal(named('<img src="n.webp">\n'), 'n-2.webp', 'HTML block');
+  assert.equal(named('Texto <img src="n.webp"> seguido.\n'), 'n-2.webp', 'inline HTML');
+  assert.equal(named('Hola.\n', { loaded: ['n.webp'] }), 'n-2.webp');
+  assert.equal(named('Hola.\n', { original: '![a](n.webp#narrow)\n' }), 'n-2.webp', 'cited when it was opened, removed since');
+});
+
+test('a new image that would overwrite a file in main is blocked', () => {
+  const doc = parseMarkdown(published);
+  const edited = insertText(doc, caret({ block: doc.blocks[0].id, item: 0, offset: 6 }), ' Más.').doc;
+  const r = preparePublish({ doc: edited, lang: 'es', original: published, images: [image('hazme-casio.webp')], repo });
+  assert.equal(r.plan, null);
+  assert.equal(r.errors.length, 1);
+  assert.match(r.errors[0], /"hazme-casio\.webp" se llama igual que un fichero que ya está en main/);
+
+  // Also in a new post, when its folder already has a file with that name.
+  const fresh = newDoc({ title: 'Nuevo', slug: 'nuevo', translationKey: 'nuevo', tags: ['x'], description: 'd' }, '![Foto](nuevo.webp#narrow)');
+  const paths = [...repo.paths, 'content/es/blog/2026/11/05/nuevo.webp'];
+  const n = preparePublish({ doc: fresh, lang: 'es', original: null, images: [image('nuevo.webp')], repo: { ...repo, paths } });
+  assert.equal(n.plan, null);
+  assert.match(n.errors.join(' '), /ya está en main/);
 });

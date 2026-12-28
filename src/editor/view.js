@@ -23,7 +23,7 @@
  *  - contenteditable="false" on blocks that are not text.
  */
 
-import { FIELD_ORDER, metaOf } from '../hugo/post.js';
+import { FIELD_ORDER, isNarrow, metaOf } from '../hugo/post.js';
 import { serializeMarkdown } from '../markdown/serialize.js';
 
 /**
@@ -36,8 +36,8 @@ import { serializeMarkdown } from '../markdown/serialize.js';
  *   imageUrl: the URL to show for an image of the post (for example a blob:
  *   URL of a file the user opened); undefined shows a placeholder.
  *   editable: blocks that are not text get form controls to edit them
- *   (`data-control` says which property) and a remove button
- *   (`data-action="remove"`)
+ *   (`data-control` says which property) and buttons (`data-action`):
+ *   "remove" on all of them, "narrow" on images
  */
 
 /**
@@ -141,14 +141,21 @@ export function renderBlock(block, opts = {}) {
         ]);
       }
       return h('pre', { ...attrs, ...FIXED, 'data-lang': block.info || undefined }, [h('code', {}, [block.text])]);
-    case 'image':
-      return h('figure', { ...attrs, ...FIXED }, [
+    case 'image': {
+      const narrow = isNarrow(block.src);
+      return h('figure', { ...attrs, ...FIXED, class: `${attrs.class}${narrow ? ' block-image--narrow' : ''}` }, [
         renderImage(block.src, block.alt, opts, 'div'),
         ...(block.title ? [h('figcaption', {}, [block.title])] : []),
         ...(opts.editable
-          ? [tools([h('input', { 'data-control': 'alt', value: block.alt, placeholder: 'Texto alternativo: describe la imagen', 'aria-label': 'Texto alternativo', class: 'grow' })])]
+          ? [
+              tools([
+                h('input', { 'data-control': 'alt', value: block.alt, placeholder: 'Texto alternativo: describe la imagen', 'aria-label': 'Texto alternativo', class: 'grow' }),
+                h('button', { type: 'button', class: 'block-toggle', 'data-action': 'narrow', 'aria-pressed': String(narrow), title: 'Centrada y más pequeña: para fotos verticales y capturas de móvil' }, ['Estrecha']),
+              ]),
+            ]
           : []),
       ]);
+    }
     case 'hr':
       if (opts.editable) return h('div', { ...attrs, ...FIXED }, [h('hr'), tools([])]);
       return h('hr', { ...attrs, ...FIXED });
