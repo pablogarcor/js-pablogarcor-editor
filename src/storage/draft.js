@@ -90,6 +90,17 @@ export function canForget(draft, pullRequest) {
 }
 
 /**
+ * Whether a tab may overwrite or delete a stored draft: it is the one the tab
+ * loaded or saved last. If another tab has saved it since, it is not. One
+ * that is gone may be written again.
+ * @param {Pick<Draft, 'updatedAt'> | undefined} stored
+ * @param {string | null} base the `updatedAt` the tab knows, null if it has not stored any
+ */
+export function canReplace(stored, base) {
+  return !stored || stored.updatedAt === base;
+}
+
+/**
  * "hace 5 min", "ayer, 18:02"... for the drafts list.
  * @param {string} iso
  * @param {Date} [now]

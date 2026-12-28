@@ -7,8 +7,8 @@
  * shows, live, what would be written.
  *
  * Every change is saved as a draft in this browser (IndexedDB) a moment
- * later, images included, so closing the tab or switching posts loses
- * nothing. "Publicar…" sends the post to a branch of the blog repository
+ * later, images included (storage/draft-saver.js). Closing the tab or
+ * switching posts saves first, and asks if that is not possible. "Publicar…" sends the post to a branch of the blog repository
  * and opens a pull request (publish-panel.js).
  *
  * To open a post, the user picks its .md file and, optionally, its images in
@@ -19,9 +19,11 @@ import { parseMarkdown } from '../markdown/parse.js';
 import { serializeMarkdown } from '../markdown/serialize.js';
 import { imageFile, metaEdit, metaOf, newPost, referencedImages, takenImageNames, updateMeta, validatePost } from '../hugo/post.js';
 import { imageName, toWebp } from '../media/webp.js';
-import { canForget, describeWhen, fromDraft, publishState, toDraft, worthSaving } from '../storage/draft.js';
+import { canForget, describeWhen, fromDraft, publishState, worthSaving } from '../storage/draft.js';
+import { createDraftSaver } from '../storage/draft-saver.js';
 import { client, isConnected } from '../github/connection.js';
-import { deleteDraft, listDrafts, saveDraft, updateDraft } from '../storage/drafts.js';
+import { deleteDraft, getDraft, listDrafts, saveDraft, updateDraft } from '../storage/drafts.js';
+import { createOpenDrafts } from '../storage/open-drafts.js';
 import { createEditor } from './editor.js';
 import { createMetaForm } from './meta-form.js';
 import { createPublishPanel } from './publish-panel.js';
@@ -42,6 +44,7 @@ const message = (err) => (err instanceof Error ? err.message : String(err));
 
 const openInput = /** @type {HTMLInputElement} */ (byId('open'));
 const status = byId('status');
+const saveError = byId('save-error');
 const empty = byId('empty');
 const surface = byId('editor');
 const sourcePanel = byId('source-panel');
@@ -64,14 +67,18 @@ let follow = { slugFollowsTitle: true, keyFollowsSlug: true };
 /** The pull request this post was last published to. */
 let published = /** @type {import('../storage/draft.js').Published | null} */ (null);
 
-/** The draft this session saves to, and its state. */
-let draftId = /** @type {string | null} */ (null);
-let draftStored = false;
-let unsaved = false;
-let savedAt = /** @type {Date | null} */ (null);
-let saveTimer = 0;
+/** Saves the open post to its draft. */
+const saver = createDraftSaver({
+  store: { save: saveDraft, remove: deleteDraft },
+  read: currentSession,
+  onState: onSaveState,
+});
+/** Which drafts are open in other tabs. */
+const openDrafts = createOpenDrafts();
+/** Grows every time a post is opened, to know if it is still the same one after waiting for something. */
+let postTurn = 0;
 
-/** What the last paste could not keep: stays in the status line until the next change. */
+/** Something to read (what a paste could not keep, a draft open in two tabs...): stays in the status line until the next change. */
 let notice = /** @type {string | null} */ (null);
 
 const toolbar = createToolbar(document, () => editor, setStatus);
@@ -80,7 +87,7 @@ const editor = createEditor(surface, {
   onChange: (doc) => {
     notice = null;
     dirty = opened ? serializeMarkdown(doc) !== opened.source : true;
-    scheduleSave();
+    saver.changed();
     refresh();
   },
   onSelectionChange: (state) => toolbar.update(state),
@@ -88,10 +95,7 @@ const editor = createEditor(surface, {
   onImages: (files, at) => {
     addImages(files, at).catch((err) => setStatus(`No se ha podido añadir la imagen: ${message(err)}`, 'error'));
   },
-  onNotice: (text) => {
-    notice = text;
-    setStatus(text, 'error');
-  },
+  onNotice: showNotice,
 });
 
 const metaForm = createMetaForm(document, {
@@ -108,7 +112,7 @@ const metaForm = createMetaForm(document, {
   },
   onLang(value) {
     lang = value;
-    scheduleSave();
+    saver.changed();
     refresh();
   },
 });
@@ -117,6 +121,12 @@ const metaForm = createMetaForm(document, {
 function setStatus(text, kind = 'info') {
   status.textContent = text;
   status.dataset.kind = kind;
+}
+
+/** @param {string} text */
+function showNotice(text) {
+  notice = text;
+  setStatus(text, 'error');
 }
 
 let pendingSource = 0;
@@ -128,8 +138,14 @@ function refresh() {
   if (opened) parts.push(dirty ? 'con cambios' : 'sin cambios');
   const missing = referencedImages(doc).filter((img) => !images.has(imageFile(img.src))).length;
   if (missing) parts.push(`${missing} ${missing === 1 ? 'imagen sin cargar' : 'imágenes sin cargar'}`);
-  if (unsaved) parts.push('guardando borrador…');
-  else if (draftStored && savedAt) parts.push(`borrador guardado ${describeWhen(savedAt.toISOString())}`);
+  const save = saver.state();
+  if (save.error !== null) parts.push('borrador sin guardar');
+  else if (save.pending) parts.push('guardando borrador…');
+  else if (save.savedAt) parts.push(`borrador guardado ${describeWhen(save.savedAt)}`);
+  if (save.copy) parts.push('guardado aparte: el borrador ha cambiado en otra pestaña');
+  // On its own line, so that no other message hides it.
+  saveError.hidden = save.error === null;
+  saveError.textContent = save.error === null ? '' : `No se ha podido guardar el borrador: ${message(save.error)} (se reintentará con el próximo cambio)`;
   if (notice) setStatus(notice, 'error');
   else setStatus(parts.join(' · '));
   metaForm.sync(metaOf(doc), validatePost(doc, { images: [...images.keys()], publishedSlug: publishedSlug ?? undefined }), lang);
@@ -144,11 +160,10 @@ function refresh() {
 
 // Drafts
 
-/** @returns {Session | null} */
-function currentSession() {
-  if (!draftId) return null;
+/** @param {string} id @returns {Session} */
+function currentSession(id) {
   return {
-    id: draftId,
+    id,
     doc: editor.getDocument(),
     lang,
     opened,
@@ -159,42 +174,30 @@ function currentSession() {
   };
 }
 
-function scheduleSave() {
-  if (!draftId) return;
-  unsaved = true;
-  clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => void saveNow(), 800);
-}
-
-/** Saves the session now. Keeps nothing for an empty new post, and removes the draft of a post that is back to its original. */
-async function saveNow() {
-  clearTimeout(saveTimer);
-  const session = currentSession();
-  if (!session || !unsaved) return;
-  try {
-    if (worthSaving(session)) {
-      await saveDraft(toDraft(session));
-      draftStored = true;
-      savedAt = new Date();
-    } else if (draftStored) {
-      await deleteDraft(session.id);
-      draftStored = false;
-    }
-    unsaved = false;
-    refresh();
-  } catch (err) {
-    setStatus(`No se ha podido guardar el borrador: ${message(err)}`, 'error');
-  }
+/** A save ended, well or badly. */
+function onSaveState() {
+  // Saved apart from another tab: this tab now has another draft open.
+  const { id } = saver.state();
+  if (id) openDrafts.hold(id);
+  refresh();
   if (!draftsPanel.hidden) void showDrafts({ cleanup: false });
 }
 
 /**
- * Switches to another post. The current one is saved first.
+ * Switches to another post. The current one is saved first; if that fails,
+ * the user decides.
  * @param {Session} session
- * @param {{ stored: boolean, savedAt?: string }} draft whether the session already has a stored draft
+ * @param {string | null} updatedAt of the session's stored draft, null if it has none
+ * @returns {Promise<boolean>} false if the user stays in the current post
  */
-async function startSession(session, draft) {
-  await saveNow();
+async function startSession(session, updatedAt) {
+  const elsewhere = updatedAt !== null && (await openDrafts.elsewhere(session.id));
+  // Nothing may wait between this and the switch: what is typed meanwhile would be lost.
+  if (!(await saver.flush())) {
+    const reason = message(saver.state().error);
+    if (!window.confirm(`No se ha podido guardar el borrador del post abierto (${reason}).\n\nSi cambias de post, se pierde lo que no se ha guardado. ¿Cambiar de todas formas?`)) return false;
+  }
+  postTurn++;
   for (const img of images.values()) URL.revokeObjectURL(img.url);
   images = new Map(session.images.map((img) => [img.name, { blob: img.blob, isNew: img.isNew, url: URL.createObjectURL(img.blob) }]));
   opened = session.opened;
@@ -202,11 +205,9 @@ async function startSession(session, draft) {
   publishedSlug = session.publishedSlug;
   follow = { ...session.follow };
   published = session.published ?? null;
-  draftId = session.id;
-  draftStored = draft.stored;
-  savedAt = draft.savedAt ? new Date(draft.savedAt) : null;
-  unsaved = false;
-  notice = null;
+  saver.open(session.id, updatedAt);
+  openDrafts.hold(session.id);
+  notice = elsewhere ? 'Este borrador también está abierto en otra pestaña. Si lo cambias en las dos, se guardará en dos borradores.' : null;
   editor.setDocument(session.doc);
   const doc = editor.getDocument();
   dirty = opened ? serializeMarkdown(doc) !== opened.source : worthSaving({ ...session, doc });
@@ -219,6 +220,7 @@ async function startSession(session, draft) {
   sourcePanel.hidden = false;
   toolbar.show(true);
   refresh();
+  return true;
 }
 
 /**
@@ -252,12 +254,11 @@ async function showDrafts({ cleanup = true } = {}) {
 async function forgetMerged(drafts) {
   let forgotten = 0;
   for (const draft of drafts) {
-    if (draft.id === draftId || publishState(draft) !== 'published' || !draft.published) continue;
+    if (saver.owns(draft.id) || publishState(draft) !== 'published' || !draft.published) continue;
     try {
       const pr = await client().getPullRequest(draft.published.number);
-      if (pr && canForget(draft, pr)) {
-        await deleteDraft(draft.id);
-        forgotten++;
+      if (pr && canForget(draft, pr) && !(await openDrafts.elsewhere(draft.id)) && !saver.owns(draft.id)) {
+        if (await deleteDraft(draft.id, draft.updatedAt)) forgotten++;
       }
     } catch {
       // Offline or no access: try again next time.
@@ -270,6 +271,7 @@ async function forgetMerged(drafts) {
 
 /** @param {Draft} draft */
 function draftItem(draft) {
+  const isOpen = draft.id === saver.state().id;
   const li = document.createElement('li');
   const info = document.createElement('div');
   const title = document.createElement('strong');
@@ -280,16 +282,16 @@ function draftItem(draft) {
   const state = publishState(draft);
   const pr = draft.published ? ` · ${state === 'changed' ? `cambios sin publicar después del PR #${draft.published.number}` : `publicado en el PR #${draft.published.number}`}` : '';
   const count = draft.images.filter((i) => i.isNew).length;
-  detail.textContent = ` · ${kind} · ${describeWhen(draft.updatedAt)}${count ? ` · ${count} ${count === 1 ? 'imagen nueva' : 'imágenes nuevas'}` : ''}${pr}${draft.id === draftId ? ' · abierto' : ''}`;
+  detail.textContent = ` · ${kind} · ${describeWhen(draft.updatedAt)}${count ? ` · ${count} ${count === 1 ? 'imagen nueva' : 'imágenes nuevas'}` : ''}${pr}${isOpen ? ' · abierto' : ''}`;
   info.append(title, detail);
 
   const openButton = document.createElement('button');
   openButton.type = 'button';
   openButton.className = 'button';
   openButton.textContent = 'Abrir';
-  openButton.disabled = draft.id === draftId;
+  openButton.disabled = isOpen;
   openButton.addEventListener('click', () => {
-    startSession(fromDraft(draft), { stored: true, savedAt: draft.updatedAt }).catch((err) => setStatus(message(err), 'error'));
+    openDraft(draft.id).catch((err) => setStatus(`No se ha podido abrir el borrador: ${message(err)}`, 'error'));
   });
 
   const removeButton = document.createElement('button');
@@ -304,15 +306,14 @@ function draftItem(draft) {
       return;
     }
     try {
-      await deleteDraft(draft.id);
-      if (draft.id === draftId) {
-        draftStored = false;
-        unsaved = false;
-        clearTimeout(saveTimer);
-        // The open post keeps going; its next change creates the draft again.
+      if (await openDrafts.elsewhere(draft.id)) {
+        showNotice('Este borrador está abierto en otra pestaña: ciérrala antes de borrarlo.');
+        return;
       }
+      const removed = await (draft.id === saver.state().id ? saver.discard() : deleteDraft(draft.id, draft.updatedAt));
       refresh();
       await showDrafts({ cleanup: false });
+      if (!removed) showNotice('No se ha borrado: el borrador ha cambiado en otra pestaña. La lista ya está al día.');
     } catch (err) {
       setStatus(`No se ha podido borrar el borrador: ${message(err)}`, 'error');
     }
@@ -322,26 +323,43 @@ function draftItem(draft) {
   return li;
 }
 
+/**
+ * Opens a draft as it is stored now: the list may be older than the last
+ * change made in another tab.
+ * @param {string} id
+ */
+async function openDraft(id) {
+  const draft = await getDraft(id);
+  if (draft) {
+    await startSession(fromDraft(draft), draft.updatedAt);
+    return;
+  }
+  await showDrafts({ cleanup: false });
+  showNotice('Ese borrador ya no existe: se ha borrado en otra pestaña.');
+}
+
 const publishButton = byId('publish');
 const publishPanel = createPublishPanel(document, {
   current: () => ({
-    draftId,
+    draftId: saver.state().id,
     published,
     doc: editor.getDocument(),
     lang,
     original: opened ? opened.source : null,
     images: [...images].filter(([, img]) => img.isNew).map(([name, img]) => ({ name, blob: img.blob })),
   }),
-  beforeCheck: saveNow,
+  beforeCheck: async () => {
+    await saver.flush();
+  },
   setStatus,
   onPublished(id, sent) {
     // The draft remembers what was sent: the next time, that is what may be
     // replaced or deleted in the pull request; once merged, the draft can go
     // unless the post changes again (see canForget).
-    if (id === draftId) {
+    if (saver.owns(id)) {
       published = sent;
-      unsaved = true;
-      void saveNow();
+      saver.changed();
+      void saver.flush();
     } else if (id) {
       void recordInDraft(id, sent);
     }
@@ -358,9 +376,9 @@ async function recordInDraft(id, sent) {
   try {
     await updateDraft(id, (draft) => ({ ...draft, published: sent }));
     // It may have been opened again meanwhile, from a list without this.
-    if (id === draftId) {
+    if (saver.owns(id)) {
       published = sent;
-      scheduleSave();
+      saver.changed();
     }
     if (!draftsPanel.hidden) await showDrafts({ cleanup: false });
   } catch (err) {
@@ -385,21 +403,30 @@ draftsButton.addEventListener('click', () => {
 async function addImages(files, at) {
   const picked = files.filter((f) => f.type.startsWith('image/'));
   if (!picked.length) return;
-  const doc = editor.getDocument();
-  const slug = String(metaOf(doc).slug ?? '');
-  const taken = takenImageNames(doc, { loaded: [...images.keys()], original: opened?.source });
-  /** @type {{ src: string, alt: string }[]} */
-  const added = [];
+  const turn = postTurn;
+  /** @type {{ file: File, blob: Blob }[]} */
+  const converted = [];
   for (const [i, file] of picked.entries()) {
     setStatus(`Convirtiendo ${file.name} a WebP${picked.length > 1 ? ` (${i + 1} de ${picked.length})` : ''}…`);
     const { bytes, width, height } = await toWebp(file);
+    if (turn !== postTurn) {
+      const names = picked.map((f) => f.name).join(', ');
+      showNotice(`Has cambiado de post antes de terminar de convertir ${names}: no se ha añadido nada. Vuelve a ese post y repítelo.`);
+      return;
+    }
+    converted.push({ file, blob: new Blob([bytes], { type: 'image/webp' }) });
+    console.info(`${file.name}: ${width}x${height}, ${Math.round(bytes.length / 1024)} KB`);
+  }
+  // From here on nothing waits: the names cannot clash with images added meanwhile.
+  const doc = editor.getDocument();
+  const slug = String(metaOf(doc).slug ?? '');
+  const taken = takenImageNames(doc, { loaded: [...images.keys()], original: opened?.source });
+  const added = converted.map(({ file, blob }) => {
     const name = imageName(slug || file.name, taken);
     taken.push(name);
-    const blob = new Blob([bytes], { type: 'image/webp' });
     images.set(name, { blob, isNew: true, url: URL.createObjectURL(blob) });
-    added.push({ src: name, alt: '' });
-    console.info(`${file.name} -> ${name}: ${width}x${height}, ${Math.round(bytes.length / 1024)} KB`);
-  }
+    return { src: name, alt: '' };
+  });
   editor.insertImages(added, at);
   setStatus(`${added.length === 1 ? 'Imagen añadida' : `${added.length} imágenes añadidas`}: ${added.map((a) => a.src).join(', ')}. Escribe el texto alternativo.`);
 }
@@ -424,7 +451,7 @@ async function open(files) {
   const source = await file.text();
   const doc = parseMarkdown(source);
   const slug = String(metaOf(doc).slug ?? '') || null;
-  await startSession(
+  const started = await startSession(
     {
       id: crypto.randomUUID(),
       doc,
@@ -434,13 +461,14 @@ async function open(files) {
       follow: { slugFollowsTitle: false, keyFollowsSlug: false },
       images: files.filter((f) => f.type.startsWith('image/')).map((f) => ({ name: f.name, blob: f, isNew: false })),
     },
-    { stored: false },
+    null,
   );
+  if (!started) return;
   if (dirty) {
     setStatus(`${file.name}: ATENCIÓN, este post no se guardaría idéntico aunque no lo toques.`, 'error');
   } else {
     // A draft of this same post (same original file) would be lost from sight otherwise.
-    const earlier = (await listDrafts()).find((d) => d.opened?.source === source && d.id !== draftId);
+    const earlier = (await listDrafts()).find((d) => d.opened?.source === source && !saver.owns(d.id));
     if (earlier) setStatus(`Tienes un borrador de este post de ${describeWhen(earlier.updatedAt)}: está en Borradores.`);
   }
   editor.focus();
@@ -462,14 +490,16 @@ byId('new').addEventListener('click', () => {
     follow: { slugFollowsTitle: true, keyFollowsSlug: true },
     images: [],
   };
-  startSession(session, { stored: false })
-    .then(() => byId('meta-title').focus())
+  startSession(session, null)
+    .then((started) => {
+      if (started) byId('meta-title').focus();
+    })
     .catch((err) => setStatus(message(err), 'error'));
 });
 
 window.addEventListener('beforeunload', (event) => {
-  if (!unsaved) return;
-  void saveNow();
+  if (!saver.state().pending) return;
+  void saver.flush();
   event.preventDefault();
 });
 

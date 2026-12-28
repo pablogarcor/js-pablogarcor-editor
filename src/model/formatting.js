@@ -370,6 +370,25 @@ export function insertBlockAfter(doc, selection, block) {
 }
 
 /**
+ * Inserts image blocks after the block with the caret, or at the end of the
+ * post if there is no caret.
+ * @param {Doc} doc
+ * @param {Selection | null} selection
+ * @param {{ src: string, alt: string }[]} images at least one
+ * @returns {{ doc: Doc, selection: Selection | null, first: string }} first: the id of the first image block
+ */
+export function insertImages(doc, selection, images) {
+  let sel = selection ?? caret({ block: doc.blocks[doc.blocks.length - 1].id, item: 0, offset: 0 });
+  const created = images.map((img) => make.image(img));
+  for (const block of created) {
+    doc = insertBlockAfter(doc, sel, block).doc;
+    sel = caret({ block: block.id, item: 0, offset: 0 });
+  }
+  const next = doc.blocks[blockIndex(doc, sel.focus.block) + 1];
+  return { doc, selection: next && isTextBlock(next) ? caret({ block: next.id, item: 0, offset: 0 }) : null, first: created[0].id };
+}
+
+/**
  * Removes a block that is not text (image, code, separator, raw). The caret
  * goes to the start of the next text block, or the end of the previous one.
  * @param {Doc} doc

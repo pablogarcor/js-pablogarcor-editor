@@ -56,6 +56,11 @@ editor that publishes posts to pablogarcor/js-pablogarcor-web.
 - `src/storage/draft.js`: what a draft holds (the post as Markdown, its
   images, the session state); pure and tested. `src/storage/drafts.js` is
   the IndexedDB wrapper, browser only. Drafts never leave the browser.
+- `src/storage/draft-saver.js`: when the open post is saved, what is still
+  pending and what to do when a save fails or another tab changed the draft.
+  No DOM, the store is passed in; any change here needs a test. Never write or
+  delete a stored draft without the `base` check (`canReplace`).
+  `src/storage/open-drafts.js` (Web Locks) only warns.
 - `src/editor/selection.js`: DOM points <-> model positions. Uses only
   nodeType, nodeName, childNodes, parentNode, data and attributes, so it is
   tested on a fake tree. Relies on the markers view.js puts in the DOM

@@ -7,6 +7,8 @@
  * drafts. Nothing here leaves the machine.
  */
 
+import { canReplace } from './draft.js';
+
 /**
  * @typedef {import('./draft.js').Draft} Draft
  */
@@ -21,8 +23,18 @@ function db() {
   opening ??= new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id' });
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      // Closed by the browser (site data cleared...): open it again next time.
+      request.result.onclose = () => {
+        opening = null;
+      };
+      resolve(request.result);
+    };
     request.onerror = () => reject(request.error);
+  });
+  // A failure is not kept: the next save tries again.
+  opening.catch(() => {
+    opening = null;
   });
   return opening;
 }
@@ -44,9 +56,49 @@ async function withStore(mode, run) {
   });
 }
 
-/** @param {Draft} draft */
-export async function saveDraft(draft) {
-  await withStore('readwrite', (store) => store.put(draft));
+/**
+ * Changes a stored draft unless another tab has saved it since `base`. The
+ * check and the change are one transaction, so no other tab gets in between.
+ * @param {string} id
+ * @param {string | null} base
+ * @param {(store: IDBObjectStore) => void} change
+ * @returns {Promise<boolean>} whether it was changed
+ */
+async function changeIfMine(id, base, change) {
+  let mine = false;
+  let failure = /** @type {unknown} */ (null);
+  try {
+    await withStore('readwrite', (store) => {
+      const request = /** @type {IDBRequest<Draft | undefined>} */ (store.get(id));
+      request.onsuccess = () => {
+        mine = canReplace(request.result, base);
+        try {
+          if (mine) change(store);
+        } catch (err) {
+          // The transaction would only say that a handler failed.
+          failure = err;
+          store.transaction.abort();
+        }
+      };
+      return request;
+    });
+  } catch (err) {
+    throw failure ?? err;
+  }
+  return mine;
+}
+
+/**
+ * @param {Draft} draft
+ * @param {string | null} base the `updatedAt` of the stored one, null if it is new
+ */
+export function saveDraft(draft, base) {
+  return changeIfMine(draft.id, base, (store) => store.put(draft));
+}
+
+/** @param {string} id @returns {Promise<Draft | undefined>} */
+export function getDraft(id) {
+  return withStore('readonly', (store) => /** @type {IDBRequest<Draft | undefined>} */ (store.get(id)));
 }
 
 /**
@@ -58,9 +110,9 @@ export async function listDrafts() {
   return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-/** @param {string} id */
-export async function deleteDraft(id) {
-  await withStore('readwrite', (store) => store.delete(id));
+/** @param {string} id @param {string | null} base as in saveDraft */
+export function deleteDraft(id, base) {
+  return changeIfMine(id, base, (store) => store.delete(id));
 }
 
 /**

@@ -1,6 +1,6 @@
 # Pruebas manuales del editor
 
-Lo que depende del navegador y no cubren los tests de Node: eventos de teclado reales, cursor, composición y portapapeles. Pásalas en **Chrome y Firefox** antes de mergear cambios en `src/editor/editor.js`, `src/editor/selection.js` o `src/editor/view.js`.
+Lo que depende del navegador y no cubren los tests de Node: eventos de teclado reales, cursor, composición y portapapeles. Pásalas en **Chrome y Firefox** antes de mergear cambios en `src/editor/editor.js`, `src/editor/selection.js` o `src/editor/view.js`. Si cambias `src/editor/app.js` o `src/storage/`, pasa al menos «Imágenes» y «Borradores».
 
 Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **Markdown** al final de la página: ahí se comprueba el resultado de cada prueba.
 
@@ -69,6 +69,8 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Pega una captura de pantalla (Impr Pant y Ctrl+V): se añade igual.
 - [ ] Sin texto alternativo, la lista de avisos lo dice; al escribirlo, el aviso desaparece.
 - [ ] En Firefox, las imágenes también se convierten (si el navegador no sabe codificar WebP, lo dice la barra de estado).
+- [ ] **Nuevo post**, escribe el título y, sin hacer clic en el texto, **Imagen…**: la imagen aparece en el post. En un borrador recién abierto, aparece al final.
+- [ ] Añade una foto muy grande y pulsa **Nuevo post** antes de que termine: no aparece en ninguno de los dos posts y la barra lo avisa.
 
 - [ ] Abre un post con una imagen `#narrow` (por ejemplo, `es/blog/2026/06/18`) junto con su `.webp`: la imagen se ve, centrada y más pequeña, y su botón **Estrecha** está marcado.
 - [ ] Pulsa **Estrecha**: la imagen cambia de tamaño, en el Markdown aparece o desaparece `#narrow` y el foco sigue en el botón. ↶ lo deshace.
@@ -110,7 +112,10 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Abre un post publicado y cambia algo: aparece su borrador («cambios en <slug>»). Deshaz el cambio: el borrador desaparece.
 - [ ] Abre otra vez el mismo fichero teniendo un borrador suyo: la barra avisa de que está en Borradores.
 - [ ] **Borrar** pide un segundo clic y lo quita de la lista.
-- [ ] En una ventana privada de Firefox (sin IndexedDB) el editor funciona, sin borradores.
+- [ ] Abre el mismo borrador en dos pestañas: la segunda avisa. Escribe en las dos: la segunda que guarda dice «guardado aparte» y en **Borradores** están las dos versiones.
+- [ ] Con un borrador abierto en otra pestaña, **Borrar** no lo borra y lo avisa. Cierra esa pestaña: ya se puede.
+- [ ] Fallo al guardar: en la consola, `IDBObjectStore.prototype.put = () => { throw new Error('prueba'); }`. Escribe: el error aparece debajo de la barra y sigue ahí al escribir más. **Nuevo post**, **Abrir post…** y **Abrir** un borrador piden confirmación; al cancelar, el texto sigue. Recarga: el navegador avisa antes de salir.
+- [ ] En un navegador sin IndexedDB el editor funciona, con el error de guardado a la vista desde el primer cambio. Un post nuevo vacío se puede cambiar sin que pregunte.
 
 ## Publicar
 
