@@ -62,3 +62,18 @@ export async function listDrafts() {
 export async function deleteDraft(id) {
   await withStore('readwrite', (store) => store.delete(id));
 }
+
+/**
+ * Changes a stored draft in a single transaction. Does nothing if it is gone.
+ * @param {string} id
+ * @param {(draft: Draft) => Draft} change
+ */
+export async function updateDraft(id, change) {
+  await withStore('readwrite', (store) => {
+    const request = /** @type {IDBRequest<Draft | undefined>} */ (store.get(id));
+    request.onsuccess = () => {
+      if (request.result) store.put(change(request.result));
+    };
+    return request;
+  });
+}

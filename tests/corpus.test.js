@@ -12,6 +12,8 @@ import { join, relative, resolve } from 'node:path';
 import { parseMarkdown } from '../src/markdown/parse.js';
 import { blocksEqual, checkBlock, serializeMarkdown } from '../src/markdown/serialize.js';
 import { fieldsOf } from '../src/markdown/frontmatter.js';
+import { postRef, preparePublish, referencedImages } from '../src/hugo/post.js';
+import { caret, insertText, isTextBlock } from '../src/model/editing.js';
 
 const blogDir = resolve(process.env.BLOG_DIR ?? join(import.meta.dirname, '..', '..', 'js-pablogarcor-web'));
 const contentDir = join(blogDir, 'content');
@@ -59,6 +61,26 @@ for (const post of posts) {
 
     // 4. The house style is stable: rendering it again changes nothing.
     assert.equal(serializeMarkdown(again, { canonical: true }), canonical);
+  });
+}
+
+// What loadPosts would read from main.
+const repo = {
+  paths: available ? walk(contentDir).map((f) => relative(blogDir, f)) : [],
+  posts: posts.map((p) => ({ ...postRef(`content/${p.name}`, p.source), source: p.source })),
+};
+
+for (const post of posts) {
+  test(`can be published again after an edit: ${post.name}`, () => {
+    const doc = parseMarkdown(post.source);
+    const block = doc.blocks.find(isTextBlock);
+    const edited = insertText(doc, caret({ block: block.id, item: 0, offset: 0 }), 'X').doc;
+    const r = preparePublish({ doc: edited, lang: 'es', original: post.source, images: [], repo });
+    assert.deepEqual(r.errors, []);
+    assert.equal(r.path, `content/${post.name}`);
+    assert.equal(r.plan.files.length, 1);
+    const written = parseMarkdown(r.plan.files[0].content);
+    assert.deepEqual(referencedImages(written), referencedImages(doc), 'image paths, #narrow included, are kept');
   });
 }
 

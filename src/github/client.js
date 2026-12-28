@@ -38,7 +38,10 @@ export function createGitHubClient({ token, owner, repo, fetch: doFetch = global
     /** @type {Record<string, string>} */
     const headers = { Accept: accept, Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await doFetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    // GitHub lets the browser reuse a response for a minute. Branches and pull
+    // requests must be read as they are now; file contents are read by commit.
+    const cache = text ? 'default' : 'no-store';
+    const res = await doFetch(`${base}${path}`, { method, headers, cache, body: body === undefined ? undefined : JSON.stringify(body) });
     if (allow404 && res.status === 404) return null;
     const isJson = !(text && res.ok) && (res.headers.get('content-type') ?? '').includes('json');
     const payload = res.status === 204 ? null : isJson ? await res.json() : await res.text();
@@ -57,6 +60,15 @@ export function createGitHubClient({ token, owner, repo, fetch: doFetch = global
     repo,
     /** @param {string} branch @returns {Promise<{ object: { sha: string } } | null>} */
     getBranchRef: (branch) => request('GET', `/git/ref/heads/${encodePath(branch)}`, { allow404: true }),
+    /**
+     * Every branch whose name starts with a prefix (an empty list, not a 404, when there is none).
+     * @param {string} prefix
+     * @returns {Promise<{ name: string, sha: string }[]>}
+     */
+    listBranches: async (prefix) => {
+      const refs = await request('GET', `/git/matching-refs/heads/${encodePath(prefix)}`);
+      return refs.map((/** @type {{ ref: string, object: { sha: string } }} */ r) => ({ name: r.ref.replace('refs/heads/', ''), sha: r.object.sha }));
+    },
     /** @param {string} sha @returns {Promise<{ sha: string, tree: { sha: string } }>} */
     getCommit: (sha) => request('GET', `/git/commits/${sha}`),
     /** @param {string} sha @returns {Promise<{ tree: { path: string, type: string, sha: string }[], truncated: boolean }>} */
@@ -65,7 +77,7 @@ export function createGitHubClient({ token, owner, repo, fetch: doFetch = global
     getFileText: (path, ref) => request('GET', `/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`, { accept: 'application/vnd.github.raw+json', text: true }),
     /** @param {{ content: string, encoding: 'utf-8' | 'base64' }} blob @returns {Promise<{ sha: string }>} */
     createBlob: (blob) => request('POST', '/git/blobs', { body: blob }),
-    /** @param {{ base_tree: string, tree: { path: string, mode: string, type: string, sha: string | null }[] }} tree @returns {Promise<{ sha: string }>} */
+    /** An entry with sha null deletes the file. @param {{ base_tree: string, tree: { path: string, mode: string, type: string, sha: string | null }[] }} tree @returns {Promise<{ sha: string }>} */
     createTree: (tree) => request('POST', '/git/trees', { body: tree }),
     /** @param {{ message: string, tree: string, parents: string[] }} commit @returns {Promise<{ sha: string }>} */
     createCommit: (commit) => request('POST', '/git/commits', { body: commit }),

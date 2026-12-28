@@ -17,11 +17,11 @@
 
 import { parseMarkdown } from '../markdown/parse.js';
 import { serializeMarkdown } from '../markdown/serialize.js';
-import { metaEdit, metaOf, newPost, referencedImages, updateMeta, validatePost } from '../hugo/post.js';
+import { imageFile, metaEdit, metaOf, newPost, referencedImages, takenImageNames, updateMeta, validatePost } from '../hugo/post.js';
 import { imageName, toWebp } from '../media/webp.js';
 import { canForget, describeWhen, fromDraft, publishState, toDraft, worthSaving } from '../storage/draft.js';
 import { client, isConnected } from '../github/connection.js';
-import { deleteDraft, listDrafts, saveDraft } from '../storage/drafts.js';
+import { deleteDraft, listDrafts, saveDraft, updateDraft } from '../storage/drafts.js';
 import { createEditor } from './editor.js';
 import { createMetaForm } from './meta-form.js';
 import { createPublishPanel } from './publish-panel.js';
@@ -71,15 +71,12 @@ let unsaved = false;
 let savedAt = /** @type {Date | null} */ (null);
 let saveTimer = 0;
 
-/** @param {string} src */
-const localName = (src) => src.replace(/^\.\//, '');
-
 /** What the last paste could not keep: stays in the status line until the next change. */
 let notice = /** @type {string | null} */ (null);
 
 const toolbar = createToolbar(document, () => editor, setStatus);
 const editor = createEditor(surface, {
-  imageUrl: (src) => images.get(localName(src))?.url,
+  imageUrl: (src) => images.get(imageFile(src))?.url,
   onChange: (doc) => {
     notice = null;
     dirty = opened ? serializeMarkdown(doc) !== opened.source : true;
@@ -129,7 +126,7 @@ function refresh() {
   const raw = doc.blocks.filter((b) => b.type === 'raw').length;
   if (raw) parts.push(`${raw} sin editar`);
   if (opened) parts.push(dirty ? 'con cambios' : 'sin cambios');
-  const missing = referencedImages(doc).filter((img) => !images.has(localName(img.src))).length;
+  const missing = referencedImages(doc).filter((img) => !images.has(imageFile(img.src))).length;
   if (missing) parts.push(`${missing} ${missing === 1 ? 'imagen sin cargar' : 'imágenes sin cargar'}`);
   if (unsaved) parts.push('guardando borrador…');
   else if (draftStored && savedAt) parts.push(`borrador guardado ${describeWhen(savedAt.toISOString())}`);
@@ -328,6 +325,8 @@ function draftItem(draft) {
 const publishButton = byId('publish');
 const publishPanel = createPublishPanel(document, {
   current: () => ({
+    draftId,
+    published,
     doc: editor.getDocument(),
     lang,
     original: opened ? opened.source : null,
@@ -335,14 +334,39 @@ const publishPanel = createPublishPanel(document, {
   }),
   beforeCheck: saveNow,
   setStatus,
-  onPublished({ number, url, branch, doc }) {
-    // The draft remembers what was sent: once the PR is merged it can go,
+  onPublished(id, sent) {
+    // The draft remembers what was sent: the next time, that is what may be
+    // replaced or deleted in the pull request; once merged, the draft can go
     // unless the post changes again (see canForget).
-    published = { number, url, branch, markdown: serializeMarkdown(doc), at: new Date().toISOString() };
-    unsaved = true;
-    void saveNow();
+    if (id === draftId) {
+      published = sent;
+      unsaved = true;
+      void saveNow();
+    } else if (id) {
+      void recordInDraft(id, sent);
+    }
   },
 });
+
+/**
+ * Notes a pull request in the draft of a post that is no longer open: another
+ * one was opened while it was being published.
+ * @param {string} id
+ * @param {import('../storage/draft.js').Published} sent
+ */
+async function recordInDraft(id, sent) {
+  try {
+    await updateDraft(id, (draft) => ({ ...draft, published: sent }));
+    // It may have been opened again meanwhile, from a list without this.
+    if (id === draftId) {
+      published = sent;
+      scheduleSave();
+    }
+    if (!draftsPanel.hidden) await showDrafts({ cleanup: false });
+  } catch (err) {
+    setStatus(`El PR #${sent.number} está abierto, pero no se ha podido anotar en su borrador: ${message(err)}`, 'error');
+  }
+}
 publishButton.addEventListener('click', () => publishPanel.toggle());
 
 draftsButton.addEventListener('click', () => {
@@ -363,7 +387,7 @@ async function addImages(files, at) {
   if (!picked.length) return;
   const doc = editor.getDocument();
   const slug = String(metaOf(doc).slug ?? '');
-  const taken = [...images.keys(), ...referencedImages(doc).map((i) => localName(i.src))];
+  const taken = takenImageNames(doc, { loaded: [...images.keys()], original: opened?.source });
   /** @type {{ src: string, alt: string }[]} */
   const added = [];
   for (const [i, file] of picked.entries()) {

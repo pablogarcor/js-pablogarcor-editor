@@ -19,13 +19,22 @@ editor that publishes posts to pablogarcor/js-pablogarcor-web.
 - `src/model/` and `src/markdown/`: no DOM, no network. They must stay
   testable in Node.
 - `src/hugo/post.js`: the only place that knows the blog's conventions
-  (paths, front matter order, slug, translationKey).
+  (paths, front matter order, slug, translationKey, `#narrow` images).
+  Image paths may end in `#narrow`, which is not part of the file name:
+  compare them with files only through `imageFile`. Name new images with
+  `takenImageNames`; a new image never overwrites a file in `main`.
 - `src/github/`: the only code that talks to the network or sees the token.
   `connection.js` keeps it: in memory, or in sessionStorage if the user asks;
   never in localStorage, never in a draft, never in a log. The page reads the
   field once to connect and empties it.
 - Publishing always goes through `preparePublish` (src/hugo/post.js) and the
   plan the user saw. Never write to `main`.
+- `src/editor/publish-flow.js`: what checking and sending a post does, without
+  DOM, tested against `tests/fake-github.js`. `publish-panel.js` only shows it.
+- Publishing again: only a branch with an open pull request is continued;
+  never force-push or delete a branch. A file is deleted from a pull request
+  only if this draft sent it there (`published.files`) and it is not in
+  `main`; anything else in the branch is reported, not touched (`planUpdate`).
 - `src/media/webp.js`: browser only.
 - `src/editor/view.js`: what the page shows, as plain objects. No DOM, so it
   stays testable in Node.
@@ -83,6 +92,7 @@ TypeScript files).
 (or `BLOG_DIR`). Any change to `src/markdown/` must keep these green:
 
 - `corpus.test.js`: lossless round trip of every post, verified blocks,
-  stable canonical output.
+  stable canonical output, and every post can be published again after an
+  edit.
 - `fuzz.test.js`: random inline content must round-trip. If it finds a
   failure, fix the serializer; do not narrow the generator.
