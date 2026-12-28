@@ -5,18 +5,17 @@
  * pull request; never main).
  *
  * Publishing always goes through "Comprobar" first, and the plan it shows is
- * exactly what is sent. If the post changes after the check, it has to be
- * checked again.
+ * exactly what is sent. If the post, its language or its images change after
+ * the check, it has to be checked again. What is checked and sent is decided in
+ * publish-flow.js; this file only shows it.
  */
 
-import { preparePublish } from '../hugo/post.js';
 import { connect, client, disconnect, explain, isConnected, OWNER, REPO } from '../github/connection.js';
-import { loadPosts, publishFiles } from '../github/publish.js';
+import { checkPublish, sameInput, sendPublish } from './publish-flow.js';
 
 /**
- * @typedef {import('../model/document.js').Doc} Doc
- * @typedef {{ doc: Doc, lang: string, original: string | null, images: { name: string, blob: Blob }[] }} PublishInput
- *   images: the images added in the editor (the ones to upload)
+ * @typedef {import('./publish-flow.js').PublishInput} PublishInput
+ * @typedef {import('./publish-flow.js').Checked} Checked
  */
 
 /**
@@ -25,9 +24,9 @@ import { loadPosts, publishFiles } from '../github/publish.js';
  *   current: () => PublishInput,
  *   beforeCheck: () => Promise<void>,
  *   setStatus: (text: string, kind?: 'info' | 'error') => void,
- *   onPublished: (pr: { number: number, url: string, branch: string, doc: Doc }) => void,
+ *   onPublished: (draftId: string | null, published: import('../storage/draft.js').Published) => void,
  * }} hooks
- *   onPublished: the post was sent; doc is the document that was checked and sent
+ *   onPublished: the post of that draft was sent; the open one may be another by now
  */
 export function createPublishPanel(scope, { current, beforeCheck, setStatus, onPublished }) {
   /** @param {string} selector */
@@ -47,8 +46,10 @@ export function createPublishPanel(scope, { current, beforeCheck, setStatus, onP
   const goButton = /** @type {HTMLButtonElement} */ (q('#publish-go'));
   const result = q('#publish-result');
 
-  /** The document and plan of the last check. */
-  let checked = /** @type {{ doc: Doc, plan: NonNullable<ReturnType<typeof preparePublish>['plan']> } | null} */ (null);
+  /** The last check that can be sent. */
+  let checked = /** @type {Checked | null} */ (null);
+  /** Grows on every reset: a check or a publish that ends later no longer owns the panel. */
+  let turn = 0;
 
   function render() {
     connectForm.hidden = isConnected();
@@ -56,6 +57,7 @@ export function createPublishPanel(scope, { current, beforeCheck, setStatus, onP
   }
 
   function reset() {
+    turn++;
     checked = null;
     report.replaceChildren();
     planBox.hidden = true;
@@ -87,30 +89,40 @@ export function createPublishPanel(scope, { current, beforeCheck, setStatus, onP
     }
   }
 
+  /** @param {Checked} ready */
+  function showPlan({ plan, target, deletes }) {
+    const pr = target.pullRequest;
+    summary.textContent = pr
+      ? `Se añadirá un commit («${plan.message}») a la rama ${target.branch} y se actualizará el PR #${pr.number}.`
+      : `Se creará la rama ${target.branch} a partir de main con un commit («${plan.message}») y se abrirá un PR contra main: «${plan.pullRequest.title}».`;
+    fileList.replaceChildren(
+      ...plan.files.map((f) => {
+        const size = typeof f.content === 'string' ? new TextEncoder().encode(f.content).length : f.content.length;
+        return item(`${f.path} (${size < 1024 ? `${size} B` : `${Math.round(size / 1024)} KB`})`, 'info');
+      }),
+      ...deletes.map((path) => item(`Se borrará del PR: ${path}`, 'warning')),
+    );
+    goButton.textContent = pr ? `Actualizar el PR #${pr.number}` : 'Crear la rama y abrir el PR';
+    planBox.hidden = false;
+  }
+
   async function check() {
     reset();
+    const mine = turn;
     checkButton.disabled = true;
     try {
       await beforeCheck();
+      if (mine !== turn) return;
       report.append(item('Leyendo los posts de main…', 'info'));
-      const input = current();
-      const repo = await loadPosts(client());
-      const images = await Promise.all(input.images.map(async (i) => ({ name: i.name, bytes: new Uint8Array(await i.blob.arrayBuffer()) })));
-      const r = preparePublish({ doc: input.doc, lang: input.lang, original: input.original, images, repo });
+      const r = await checkPublish(client(), current());
+      if (mine !== turn) return;
       report.replaceChildren(...r.errors.map((e) => item(e, 'error')), ...r.warnings.map((w) => item(w, 'warning')));
-      if (!r.plan) return;
-      if (!r.errors.length && !r.warnings.length) report.append(item('Todo en orden.', 'info'));
-      checked = { doc: input.doc, plan: r.plan };
-      summary.textContent = `Se creará o actualizará la rama ${r.plan.branch} con un commit («${r.plan.message}») y se abrirá un PR contra main: «${r.plan.pullRequest.title}».`;
-      fileList.replaceChildren(
-        ...r.plan.files.map((f) => {
-          const size = typeof f.content === 'string' ? new TextEncoder().encode(f.content).length : f.content.length;
-          return item(`${f.path} (${size < 1024 ? `${size} B` : `${Math.round(size / 1024)} KB`})`, 'info');
-        }),
-      );
-      planBox.hidden = false;
+      if (!r.checked) return;
+      if (!r.warnings.length) report.append(item('Todo en orden.', 'info'));
+      checked = r.checked;
+      showPlan(r.checked);
     } catch (err) {
-      report.replaceChildren(item(explain(err), 'error'));
+      if (mine === turn) report.replaceChildren(item(explain(err), 'error'));
     } finally {
       checkButton.disabled = false;
     }
@@ -118,39 +130,36 @@ export function createPublishPanel(scope, { current, beforeCheck, setStatus, onP
 
   async function publish() {
     if (!checked) return;
-    if (current().doc !== checked.doc) {
+    if (!sameInput(current(), checked.input)) {
       reset();
-      report.append(item('El post ha cambiado desde la comprobación: vuelve a comprobarlo.', 'error'));
+      report.append(item('El post, su idioma o sus imágenes han cambiado desde la comprobación: vuelve a comprobarlo.', 'error'));
       return;
     }
-    const { plan, doc } = checked;
+    const sending = checked;
+    const mine = turn;
     goButton.disabled = true;
     checkButton.disabled = true;
     result.textContent = 'Publicando…';
     try {
-      const sent = await publishFiles(client(), {
-        branch: plan.branch,
-        files: plan.files,
-        message: plan.message,
-        pullRequest: plan.pullRequest,
-      });
-      result.replaceChildren();
-      const text = sent.changed ? `Subido a la rama ${sent.branch}. ` : `La rama ${sent.branch} ya tenía este contenido. `;
-      result.append(text);
-      if (sent.pullRequest) {
+      const { changed, branch, published } = await sendPublish(client(), sending);
+      if (published) onPublished(sending.input.draftId, published);
+      setStatus(published ? `Publicado en el PR #${published.number}.` : `No hay nada que publicar: main ya tiene este contenido.`);
+      if (mine !== turn) return;
+      result.replaceChildren(changed ? `Subido a la rama ${branch}. ` : published ? `La rama ${branch} ya tenía este contenido. ` : 'main ya tiene este contenido.');
+      if (published) {
         const link = document.createElement('a');
-        link.href = sent.pullRequest.url;
+        link.href = published.url;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = `PR #${sent.pullRequest.number}`;
+        link.textContent = `PR #${published.number}`;
         result.append(link, ': revisa la vista previa de Azure y haz merge para publicarlo. Si sigues editando, vuelve a publicar y se actualizará el mismo PR.');
       }
-      setStatus(sent.pullRequest ? `Publicado en el PR #${sent.pullRequest.number}.` : 'Publicado.');
-      if (sent.pullRequest) onPublished({ number: sent.pullRequest.number, url: sent.pullRequest.url, branch: sent.branch, doc });
       planBox.hidden = true;
       checked = null;
     } catch (err) {
-      result.textContent = `No se ha podido publicar: ${explain(err)}`;
+      const text = `No se ha podido publicar: ${explain(err)}`;
+      if (mine === turn) result.textContent = text;
+      else setStatus(text, 'error');
     } finally {
       goButton.disabled = false;
       checkButton.disabled = false;
