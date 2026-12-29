@@ -10,8 +10,8 @@
  *
  * Nothing here pushes to main or merges. A rule on main that requires a pull
  * request stops direct pushes, but it does not limit the token to branches:
- * without required approvals, its permissions should be enough to merge a
- * pull request through the API.
+ * without required approvals, its permissions should be enough to merge a pull
+ * request through the API, that is, to publish on the web.
  */
 
 import { isPostPath, postRef } from '../hugo/post.js';

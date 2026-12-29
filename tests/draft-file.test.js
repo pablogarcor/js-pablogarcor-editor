@@ -71,7 +71,7 @@ test('the copy has the Markdown and the images as plain files', async () => {
 test('the copy never has the token, nor any field it does not know', async () => {
   const token = 'token-de-prueba';
   const ok = async () => new Response(JSON.stringify({ object: { sha: 'x' } }), { status: 200, headers: { 'content-type': 'application/json' } });
-  await connect(token, { remember: false, fetch: ok });
+  await connect(token, { fetch: ok });
   try {
     const draft = full();
     draft.token = token;
