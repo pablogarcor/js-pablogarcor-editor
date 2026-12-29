@@ -59,6 +59,18 @@ export function redo(h) {
   return { ...h, past: [...h.past, h.present], present: next, future, group: null };
 }
 
+/**
+ * The same history with every version changed, past and future included: for
+ * what must hold whatever is undone. Adds no step.
+ * @template T
+ * @param {History<T>} h
+ * @param {(version: T) => T} change
+ * @returns {History<T>}
+ */
+export function mapHistory(h, change) {
+  return { ...h, past: h.past.map(change), present: change(h.present), future: h.future.map(change), group: null };
+}
+
 /** @param {History<unknown>} h */
 export const canUndo = (h) => h.past.length > 0;
 

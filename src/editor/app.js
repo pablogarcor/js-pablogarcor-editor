@@ -19,7 +19,7 @@ import { parseMarkdown } from '../markdown/parse.js';
 import { serializeMarkdown } from '../markdown/serialize.js';
 import { imageFile, metaEdit, metaOf, newPost, referencedImages, takenImageNames, updateMeta, validatePost } from '../hugo/post.js';
 import { imageName, toWebp } from '../media/webp.js';
-import { canForget, describeWhen, fromDraft, publishState, toDraft, worthSaving } from '../storage/draft.js';
+import { adoptMerged, canForget, describeWhen, fromDraft, publishState, toDraft, worthSaving } from '../storage/draft.js';
 import { draftFileName, draftFromFile, draftToFile } from '../storage/draft-file.js';
 import { createDraftSaver } from '../storage/draft-saver.js';
 import { client, isConnected } from '../github/connection.js';
@@ -28,6 +28,7 @@ import { createOpenDrafts } from '../storage/open-drafts.js';
 import { keepStorage } from '../storage/persistence.js';
 import { createEditor } from './editor.js';
 import { createMetaForm } from './meta-form.js';
+import { findMerged } from './publish-flow.js';
 import { createPublishPanel } from './publish-panel.js';
 import { createToolbar } from './toolbar.js';
 
@@ -63,7 +64,7 @@ let opened = /** @type {{ name: string, source: string } | null} */ (null);
 let dirty = false;
 /** Language of a new post (an opened one keeps the folder it came from). */
 let lang = 'es';
-/** The slug of an opened post: published, so it must not change. */
+/** The slug of an opened post, or of one whose pull request is merged: published, so it must not change. */
 let publishedSlug = /** @type {string | null} */ (null);
 /** Whether slug and translationKey still follow the title (new posts only). */
 let follow = { slugFollowsTitle: true, keyFollowsSlug: true };
@@ -232,7 +233,7 @@ async function startSession(session, updatedAt) {
   draftsPanel.hidden = true;
   publishPanel.hide();
   publishButton.hidden = false;
-  metaForm.show(opened ? 'published' : 'new');
+  metaForm.show(opened || publishedSlug !== null ? 'published' : 'new');
   surface.hidden = false;
   sourcePanel.hidden = false;
   toolbar.show(true);
@@ -356,7 +357,7 @@ function draftItem(draft) {
 async function openDraft(id) {
   const draft = await getDraft(id);
   if (draft) {
-    await startSession(fromDraft(draft), draft.updatedAt);
+    if (await startSession(fromDraft(draft), draft.updatedAt)) void followMerged();
     return;
   }
   await draftIsGone();
@@ -420,6 +421,43 @@ draftFileInput.addEventListener('change', () => {
   if (files.length) void loadDrafts(files);
 });
 
+/**
+ * The pull request of the open post is merged: from here on it is a
+ * published post, with the version in main as its original.
+ * @param {import('../storage/draft.js').Merged} merged
+ */
+function onMerged(merged) {
+  const now = { doc: editor.getDocument(), lang, opened, publishedSlug, images: [...images].map(([name, img]) => ({ name, blob: img.blob, isNew: img.isNew })) };
+  const next = adoptMerged(now, merged);
+  if (!next) return;
+  opened = next.opened;
+  lang = next.lang;
+  publishedSlug = next.publishedSlug;
+  follow = { slugFollowsTitle: false, keyFollowsSlug: false };
+  for (const { name, isNew } of next.images) {
+    const img = images.get(name);
+    if (img) img.isNew = isNew;
+  }
+  metaForm.show('published');
+  const kept = notice;
+  editor.fixMeta(next.fix); // onChange: saves the draft and refreshes the page
+  if (kept) showNotice(kept);
+  if (next.restored) showNotice(`El PR #${merged.number} de este post está mergeado: su slug (${merged.slug}), su translationKey y su idioma ya no se pueden cambiar, y vuelven a ser los publicados.`);
+}
+
+/** With GitHub connected, finds out if the draft just opened is already published. */
+async function followMerged() {
+  if (!isConnected() || !published) return;
+  const turn = postTurn;
+  const sent = published;
+  try {
+    const merged = await findMerged(client(), sent);
+    if (merged && turn === postTurn && published === sent) onMerged(merged);
+  } catch {
+    // Offline or no access: it is looked at again when checking.
+  }
+}
+
 const publishButton = byId('publish');
 const publishPanel = createPublishPanel(document, {
   current: () => ({
@@ -433,6 +471,7 @@ const publishPanel = createPublishPanel(document, {
   beforeCheck: async () => {
     await saver.flush();
   },
+  onMerged,
   setStatus,
   onPublished(id, sent) {
     // The draft remembers what was sent: the next time, that is what may be

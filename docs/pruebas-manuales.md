@@ -146,6 +146,10 @@ Usa tu token real en un post de prueba y cierra el PR sin hacer merge al termina
 - [ ] Con tu copia del blog desactualizada respecto a `main`, abrir y publicar un post dice que hagas `git pull`.
 - [ ] Tras publicar, el borrador aparece en la lista como «publicado en el PR #n». Edita algo: pasa a «cambios sin publicar después del PR #n».
 - [ ] Haz merge de un PR de prueba sin haber editado después. Con GitHub conectado, abre **Borradores** desde otro post: ese borrador desaparece y la barra lo dice. Uno con cambios posteriores se queda.
+- [ ] Haz merge del PR de un post nuevo de prueba y edita su borrador. **Comprobar** ofrece un PR nuevo que cambia el post existente; en GitHub, solo lleva esa edición y `lastmod`. El slug y el translationKey pasan a solo lectura, el idioma desaparece y Ctrl+Z no los cambia.
+- [ ] Repítelo con un post abierto de tu copia, sin volver a abrirlo tras el merge.
+- [ ] Envía un post, cambia su título y su slug en el borrador, haz merge del PR y comprueba: el slug vuelve a ser el publicado, el título nuevo se queda y la barra lo avisa.
+- [ ] Tras el merge, cambia el `.md` en `main` y comprueba desde el borrador: dice que no lo sobrescribe y qué hacer, y no ofrece publicar.
 - [ ] **Desconectar** vacía el token; recargar no lo recupera.
 - [ ] En DevTools → Application: el token no está en Local Storage ni en IndexedDB.
 
