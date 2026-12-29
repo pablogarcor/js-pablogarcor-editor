@@ -94,6 +94,30 @@ test('two lists of the same kind in a row stay two lists', () => {
   assert.equal(parseMarkdown(md).blocks.length, 2);
 });
 
+test('two lists left together by removing what separated them stay two lists', () => {
+  const cases = [
+    ['* a\n* b\n\nFuera.\n\n* c\n* d\n', '* a\n* b\n\n- c\n- d\n'],
+    ['1. a\n2. b\n\nFuera.\n\n1. c\n2. d\n', '1. a\n2. b\n\n1) c\n2) d\n'],
+    ['* a\n  * b\n\nFuera.\n\n* c\n', '* a\n  * b\n\n- c\n'], // a nested list is kept as source
+    ['* a\n\nFuera.\n\n* b\n  * c\n', '- a\n\n* b\n  * c\n'],
+    ['* a\n\nFuera.\n\n1. b\n', '* a\n\n1. b\n'], // different kinds never merge
+  ];
+  for (const [before, after] of cases) {
+    const doc = parseMarkdown(before);
+    const md = serializeMarkdown(removeBlock(doc, doc.blocks[1].id));
+    assert.equal(md, after);
+    assert.equal(parseMarkdown(md).blocks.length, 2);
+  }
+});
+
+test('a spaced list left with one item gets no extra escapes', () => {
+  const doc = parseMarkdown('* Hola. a\n\n* b\n');
+  const one = updateBlock(doc, doc.blocks[0].id, (b) => ({ items: b.items.slice(0, 1) }));
+  assert.deepEqual(checkBlock(one.blocks[0]), { markdown: '* Hola. a', verified: true });
+  const two = updateBlock(doc, doc.blocks[0].id, (b) => ({ items: b.items.slice() }));
+  assert.equal(serializeMarkdown(two), '* Hola. a\n\n* b\n', 'with two, it stays spaced');
+});
+
 test('code blocks pick a fence longer than any inside them', () => {
   const block = blocks.code('md', 'Use ```js fences```');
   assert.equal(checkBlock(block).markdown, '````md\nUse ```js fences```\n````');

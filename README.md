@@ -93,6 +93,8 @@ Cada bloque que viene de un post existente guarda dos cosas:
 
 Mientras no tocas un bloque, se vuelve a escribir desde `raw`. Así, abrir un post de 2024, corregir una frase y publicar produce un PR que solo cambia esa frase: los espacios al final y las dobles líneas en blanco de alrededor se quedan como estaban. Al editar un bloque, ese bloque pasa a escribirse desde el modelo con el estilo de la casa (`*` en listas, `**negrita**`, `*cursiva*`, `**_ambas_**`).
 
+Dos listas del mismo tipo que quedan seguidas se leerían como una sola. Para evitarlo, una de ellas se escribe con otro marcador (`-` en lugar de `*`, o `1)` en lugar de `1.`), aunque no la hayas editado.
+
 Cada bloque escrito desde el modelo se verifica: se vuelve a parsear y tiene que dar exactamente el mismo bloque. Si no lo da, se reintenta escapando más. Algunos casos no se pueden expresar con `**` o `_` según CommonMark, como `**"cita"**palabra`, donde la negrita acaba en puntuación pegada a una letra. En esos casos se escribe la letra vecina como entidad (`&#x70;`), que se ve igual. Es la misma solución que usa remark.
 
 Lo que el editor no sabe editar visualmente se queda como bloque `raw`: tablas, HTML, listas anidadas, citas o elementos de lista con varios párrafos, shortcodes y definiciones de enlaces de referencia. El editor lo muestra como Markdown en crudo, que se puede cambiar a mano. Por ejemplo, una tabla. `node --test tests/corpus.test.js` lista los bloques así que hay en el blog.
@@ -210,6 +212,8 @@ Desde el editor, con **Publicar…**:
    - los errores y avisos de `validatePost` (título, fecha, slug, imágenes, texto alternativo…);
    - los de `checkIdentity` contra los posts de `main` (slug repetido, translationKey repetido, traducción enlazada);
    - en un post publicado: que esté en `main` tal como lo abriste (si no, toca `git pull` en tu copia del blog), que tenga cambios, y su ruta e idioma, que salen del repo. Se le pone `lastmod` de hoy;
+   - un aviso si hay un shortcode escrito como texto o código: Hugo lo ejecutaría igualmente, o no podría construir la web. El aviso dice cómo escribirlo para que se lea tal cual;
+   - un aviso si el Markdown que se va a enviar, vuelto a leer, no da los mismos bloques que muestra el editor. Pasa, por ejemplo, con un comentario HTML sin cerrar en un bloque sin editar;
    - solo se suben las imágenes nuevas que el post sigue usando, y ninguna puede llamarse como un fichero que ya esté en `main`: sería sobrescribirlo.
 3. **Plan.** Si no hay errores, se muestra exactamente qué se enviará: rama, ficheros con su tamaño, mensaje del commit y título del PR. Si cambias el post después, hay que comprobar otra vez.
 4. **Crear la rama y abrir el PR.** Al terminar aparece el enlace al PR. Si sigues editando y vuelves a publicar, se actualiza la misma rama y el mismo PR.
@@ -246,8 +250,8 @@ Por debajo:
 
 Para no hacer commits en `main` por error, `postLocation` decide dónde va un post nuevo:
 - Sin imágenes: `dd/<slug>.md`.
-- Con imágenes: `dd/index.md` (un bundle de Hugo).
-- Si ese día ya hay un `dd/index.md`, o si el nuevo lleva imágenes y ya hay algún `.md` suelto: `dd/<slug>/index.md`.
+- Con imágenes: `dd/<slug>/index.md` (un bundle de Hugo), aunque sea el único post del día: puede haber otro del mismo día en un PR abierto, y en `main` no se ve.
+- Sin imágenes, si ese día ya hay un `dd/index.md` (posts antiguos): `dd/<slug>/index.md`.
 
 Dos posts sin imágenes del mismo día van sueltos en la misma carpeta (`dd/a.md` y `dd/b.md`).
 
