@@ -20,7 +20,7 @@ JavaScript puro con módulos ES. Sin dependencias, sin `package.json`, sin paso 
 | Barra de herramientas: negrita, cursiva, código, enlaces, tipo de bloque, insertar y eliminar bloques | Hecho; los comandos se testean en Node |
 | Metadatos: título, idioma, fecha, slug, translationKey, etiquetas, descripción, con las comprobaciones de `validatePost` en vivo | Hecho; las reglas se testean en Node |
 | Pegar HTML (webs, Google Docs) convertido en bloques; imágenes nuevas (botón, arrastrar o pegar) convertidas a WebP | Hecho; el conversor HTML y el pegado se testean en Node, la conversión a WebP solo en el navegador |
-| Borradores locales (IndexedDB), con imágenes, guardados solos | Hecho; el contenido del borrador y cuándo se guarda se testean en Node, IndexedDB solo en el navegador |
+| Borradores locales (IndexedDB), con imágenes, guardados solos, y su copia en un `.zip` | Hecho; el contenido del borrador, su copia y cuándo se guarda se testean en Node, IndexedDB solo en el navegador |
 
 ## Estructura
 
@@ -57,6 +57,9 @@ src/
 │   │               IndexedDB, se prueba en Node.
 │   ├── draft-saver.js  Cuándo se guarda, qué falta por guardar y qué hacer si
 │   │               falla o si otra pestaña ha cambiado el borrador. Sin DOM.
+│   ├── draft-file.js  Un borrador ⇄ el `.zip` que se descarga y se carga.
+│   ├── zip.js      Escribir y leer un `.zip` sin comprimir.
+│   ├── persistence.js  Pedir al navegador que no borre los borradores.
 │   ├── open-drafts.js  Qué borradores están abiertos en otras pestañas.
 │   └── drafts.js   Borradores en IndexedDB (solo navegador).
 └── editor/         La página.
@@ -128,7 +131,18 @@ Con el mismo borrador abierto en dos pestañas, la segunda lo avisa al abrirlo. 
 - Un post nuevo vacío no crea borrador. Un post publicado sin cambios tampoco, y si deshaces todos los cambios, su borrador se borra.
 - Al abrir un post del que ya tienes un borrador, la barra de estado lo avisa.
 - No se guarda el historial de deshacer.
-- Los borradores son de este navegador y de este origen: con `PORT=9000 node serve.js` verás otra lista, la de `localhost:9000`.
+- Los borradores son de este navegador y de este origen: con `PORT=9000 node serve.js` verás otra lista, la de `localhost:9000`. Para pasarlos, usa una copia.
+- Al guardar el primer borrador, el editor pide al navegador almacenamiento persistente, para que no los borre si le falta espacio. Firefox te pregunta; Chrome decide solo. Si dice que no, todo funciona igual y el panel **Borradores** lo avisa. En ningún caso protege de limpiar los datos del sitio.
+
+#### Copia de un borrador
+
+En **Borradores**, **Descargar** guarda en tu equipo un `.zip` con:
+- `index.md`, el post como se publicaría, y sus imágenes. Se pueden usar sin el editor;
+- `borrador.json`, lo demás: idioma, fichero original, slug publicado y último PR. El token no está en el borrador ni en la copia.
+
+**Cargar copia…**, en el mismo panel, lo recupera en cualquier navegador o puerto, y admite varios ficheros a la vez. Cada copia se añade como un borrador nuevo: no cambia los que ya tienes, así que cargarla dos veces crea dos. Se comprueba entera antes de guardarla. Carga el `.zip` tal como se descargó: si otro programa lo vuelve a comprimir, el editor no lo lee. No se guarda el historial de deshacer.
+
+Para pasar los borradores a otro puerto: descárgalos en el actual, arranca con `PORT=9000 node serve.js`, abre http://localhost:9000 y cárgalos. Los del puerto anterior siguen allí hasta que los borres.
 
 ### Imágenes
 

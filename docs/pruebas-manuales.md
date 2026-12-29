@@ -118,6 +118,11 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Abre el mismo borrador en dos pestañas: la segunda avisa. Escribe en las dos: la segunda que guarda dice «guardado aparte» y en **Borradores** están las dos versiones.
 - [ ] Con un borrador abierto en otra pestaña, **Borrar** no lo borra y lo avisa. Cierra esa pestaña: ya se puede.
 - [ ] Fallo al guardar: en la consola, `IDBObjectStore.prototype.put = () => { throw new Error('prueba'); }`. Escribe: el error aparece debajo de la barra y sigue ahí al escribir más. **Nuevo post**, **Abrir post…** y **Abrir** un borrador piden confirmación; al cancelar, el texto sigue. Recarga: el navegador avisa antes de salir.
+- [ ] **Descargar** un borrador con título, texto con tildes y una imagen: baja un `.zip` que se abre con el gestor de archivos y contiene `index.md`, `borrador.json` y la imagen.
+- [ ] Carga ese `.zip` con **Cargar copia…** en otro navegador, y en otro puerto (`PORT=9000 node serve.js`): aparece en la lista y, al abrirlo, están el texto, los datos del post y la imagen. Cargarlo otra vez añade otro borrador y no toca el primero.
+- [ ] Descarga el borrador abierto justo después de escribir: la copia lleva lo último.
+- [ ] **Cargar copia…** con otro `.zip` cualquiera: dice por qué no se puede y la lista no cambia.
+- [ ] En Firefox, al guardarse el primer borrador, pregunta si permites el almacenamiento persistente. Al negarlo, el editor sigue guardando y el panel **Borradores** avisa de que conviene descargar copias.
 - [ ] En un navegador sin IndexedDB el editor funciona, con el error de guardado a la vista desde el primer cambio. Un post nuevo vacío se puede cambiar sin que pregunte.
 
 ## Publicar
