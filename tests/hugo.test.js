@@ -21,7 +21,7 @@ test('a new post has the blog front matter, in the blog order', () => {
   doc = insertBlock(doc, 0, blocks.paragraph([text('Hola.')]));
   assert.equal(
     serializeMarkdown(doc),
-    '---\ntitle: "Escribir a mano"\ndate: 2026-11-03\nslug: "escribir-a-mano"\ntranslationKey: "escribir-a-mano"\nauthor: "Pablo Garcia Ortega"\ntags: ["Reflexión"]\ndescription: "Sobre escribir."\n---\n\nHola.\n',
+    '---\ntitle: "Escribir a mano"\ndate: 2026-11-03\nslug: "escribir-a-mano"\ntranslationKey: "escribir-a-mano"\nauthor: "Pablo García Ortega"\ntags: ["Reflexión"]\ndescription: "Sobre escribir."\n---\n\nHola.\n',
   );
 });
 
@@ -83,10 +83,10 @@ test('publish plan for a new post with an image', () => {
   assert.equal(plan.message, 'content: add post "Fixing things"');
 });
 
-test('publish plan for an edit can stamp lastmod', () => {
+test('publish plan for an edit', () => {
   const doc = newPost({ lang: 'es', title: 'Viejo', date: '2026-01-01' });
-  const plan = planPublish({ doc, lang: 'es', existingPaths: [], path: 'content/es/blog/2026/01/01/viejo.md', lastmod: '2026-11-03' });
-  assert.match(String(plan.files[0].content), /\ndate: 2026-01-01\nlastmod: 2026-11-03\n/);
+  const plan = planPublish({ doc, lang: 'es', existingPaths: [], path: 'content/es/blog/2026/01/01/viejo.md' });
+  assert.equal(plan.files[0].content, serializeMarkdown(doc));
   assert.equal(plan.message, 'content: update post "Viejo"');
 });
 
@@ -121,11 +121,11 @@ test('editing the metadata of a new post writes the blog front matter', () => {
     date: '2026-11-05',
     slug: 'mi-primer-post',
     translationKey: 'mi-primer-post',
-    author: 'Pablo Garcia Ortega',
+    author: 'Pablo García Ortega',
     tags: ['Hugo', 'Blog'],
     description: 'Una prueba.',
   });
-  assert.match(serializeMarkdown(doc), /^---\ntitle: "Mi primer post"\ndate: 2026-11-05\nslug: "mi-primer-post"\ntranslationKey: "mi-primer-post"\nauthor: "Pablo Garcia Ortega"\ntags: \["Hugo", "Blog"\]\ndescription: "Una prueba."\n---\n/);
+  assert.match(serializeMarkdown(doc), /^---\ntitle: "Mi primer post"\ndate: 2026-11-05\nslug: "mi-primer-post"\ntranslationKey: "mi-primer-post"\nauthor: "Pablo García Ortega"\ntags: \["Hugo", "Blog"\]\ndescription: "Una prueba."\n---\n/);
 });
 
 test('a post with only empty paragraphs is empty', () => {

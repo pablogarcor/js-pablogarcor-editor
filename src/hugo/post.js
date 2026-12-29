@@ -12,6 +12,8 @@
  *    of the file name (layouts/_markup/render-image.html in the blog)
  *  - front matter, in this order: title, date, lastmod, slug, translationKey,
  *    aliases, author, tags, description
+ *  - the modification date comes from git: lastmod is never written, and one
+ *    that a post already has stays as it is
  *  - slug is the public URL and must never change once published
  *  - translationKey pairs translations across languages; independent posts
  *    use different keys
@@ -29,7 +31,7 @@ import { serializeMarkdown } from '../markdown/serialize.js';
  */
 
 export const LANGS = /** @type {const} */ (['en', 'es']);
-export const AUTHOR = 'Pablo Garcia Ortega';
+export const AUTHOR = 'Pablo García Ortega';
 export const FIELD_ORDER = ['title', 'date', 'lastmod', 'slug', 'translationKey', 'aliases', 'author', 'tags', 'description'];
 export const TIME_ZONE = 'Europe/Madrid';
 /** Longest title of a new English post: with the site's suffix, the <title> stays within 70. */
@@ -321,19 +323,15 @@ export function validatePost(doc, { images = [], publishedSlug, newPostLang } = 
  *   existingPaths: string[],
  *   path?: string,
  *   images?: { name: string, bytes: Uint8Array }[],
- *   lastmod?: string,
  * }} opts
  *   path: set when editing a post that already exists;
  *   images: new image files to add to the bundle; one that already exists in
- *   the repository is an error, never an overwrite;
- *   lastmod: when given on an edit, stored as the post's lastmod
+ *   the repository is an error, never an overwrite
  */
-export function planPublish({ doc, lang, existingPaths, path, images = [], lastmod }) {
+export function planPublish({ doc, lang, existingPaths, path, images = [] }) {
   const isUpdate = path !== undefined;
-  let finalDoc = doc;
-  if (isUpdate && lastmod) finalDoc = updateMeta(doc, { lastmod });
-  const meta = metaOf(finalDoc);
-  const needsBundle = images.length > 0 || referencedImages(finalDoc).length > 0;
+  const meta = metaOf(doc);
+  const needsBundle = images.length > 0 || referencedImages(doc).length > 0;
   const location = isUpdate
     ? { path, dir: path.replace(/\/[^/]+$/, ''), bundle: /\/index\.md$/.test(path), nested: false }
     : postLocation({ lang, date: meta.date, slug: meta.slug, bundle: needsBundle, existingPaths });
@@ -349,10 +347,10 @@ export function planPublish({ doc, lang, existingPaths, path, images = [], lastm
     );
   }
   /** @type {{ path: string, content: string | Uint8Array }[]} */
-  const files = [{ path: location.path, content: serializeMarkdown(finalDoc) }];
+  const files = [{ path: location.path, content: serializeMarkdown(doc) }];
   for (const img of images) files.push({ path: `${location.dir}/${img.name}`, content: img.bytes });
   return {
-    doc: finalDoc,
+    doc,
     path: location.path,
     files,
     branch: `post/${lang}/${meta.slug}`,
@@ -371,21 +369,20 @@ export function planPublish({ doc, lang, existingPaths, path, images = [], lastm
  *
  * An edited post is found in the repository by its original file, which
  * also gives its path and language. Only new images the post still uses are
- * uploaded. Edits get today's lastmod.
+ * uploaded.
  * @param {{
  *   doc: Doc,
  *   lang: string,
  *   original: string | null,
  *   images: { name: string, bytes: Uint8Array }[],
  *   repo: { paths: string[], posts: (PostRef & { source: string })[] },
- *   today?: string,
  * }} input
  *   lang: for a new post; original: the file an edited post was opened from
  *   (null for a new post); images: the images added in the editor;
  *   repo: what loadPosts read from main
  * @returns {Report & { lang: string, path: string | null, plan: ReturnType<typeof planPublish> | null, translationOf: PostRef | null }}
  */
-export function preparePublish({ doc, lang, original, images, repo, today = todayISO() }) {
+export function preparePublish({ doc, lang, original, images, repo }) {
   /** @type {string[]} */
   const errors = [];
   /** @type {string[]} */
@@ -427,7 +424,7 @@ export function preparePublish({ doc, lang, original, images, repo, today = toda
 
   if (errors.length) return { ...fail(), lang: postLang, path: path ?? null, translationOf: identity.translationOf };
   try {
-    const plan = planPublish({ doc, lang: postLang, existingPaths: repo.paths, path, images: upload, lastmod: path ? today : undefined });
+    const plan = planPublish({ doc, lang: postLang, existingPaths: repo.paths, path, images: upload });
     return { errors, warnings, lang: postLang, path: plan.path, plan, translationOf: identity.translationOf };
   } catch (err) {
     errors.push(err instanceof Error ? err.message : String(err));

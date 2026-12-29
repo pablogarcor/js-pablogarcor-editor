@@ -51,17 +51,26 @@ test('a translation is recognised', () => {
   assert.equal(r.translationOf.slug, 'hazme-casio');
 });
 
-test('an edited post is found by its original file and gets lastmod', () => {
+test('an edited post is found by its original file, and gets no lastmod', () => {
   const doc = parseMarkdown(published);
   const edited = insertText(doc, caret({ block: doc.blocks[0].id, item: 0, offset: 6 }), ' Más.').doc;
-  const r = preparePublish({ doc: edited, lang: 'en', original: published, images: [], repo, today: '2026-11-06' });
+  const r = preparePublish({ doc: edited, lang: 'en', original: published, images: [], repo });
   assert.deepEqual(r.errors, []);
   assert.equal(r.lang, 'es', 'the language comes from the path, not the form');
   assert.equal(r.path, 'content/es/blog/2026/06/18/index.md');
   assert.equal(r.plan.branch, 'post/es/hazme-casio');
-  assert.match(r.plan.files[0].content, /lastmod: 2026-11-06\n/);
-  assert.match(r.plan.files[0].content, /Texto. Más.\n/);
+  assert.equal(r.plan.files[0].content, published.replace('Texto.', 'Texto. Más.'), 'only the edited line changes');
   assert.equal(r.plan.files.length, 1, 'the existing image is not uploaded again');
+});
+
+test('publishing an edit keeps the lastmod and the author the post already has', () => {
+  const source = published.replace('date: 2026-06-18\n', 'date: 2026-06-18\nlastmod: 2026-06-19\n').replace('tags:', 'author: "Pablo Garcia Ortega"\ntags:');
+  const doc = parseMarkdown(source);
+  const edited = insertText(doc, caret({ block: doc.blocks[0].id, item: 0, offset: 6 }), ' Más.').doc;
+  const posts = repo.posts.map((p) => (p.source === published ? { ...p, source } : p));
+  const r = preparePublish({ doc: edited, lang: 'es', original: source, images: [], repo: { ...repo, posts } });
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.plan.files[0].content, source.replace('Texto.', 'Texto. Más.'));
 });
 
 test('an edited post that is not in main as opened, or has no changes, is blocked', () => {

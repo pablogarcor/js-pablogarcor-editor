@@ -135,6 +135,7 @@ Usa tu token real en un post de prueba y cierra el PR sin hacer merge al termina
 - [ ] Con el token bueno y sin marcar «Recordarlo», recarga: pide el token otra vez. Marcándolo, recarga: sigue conectado. Cierra la pestaña y vuelve: lo pide.
 - [ ] Post nuevo sin título: la comprobación lo dice y no ofrece publicar.
 - [ ] Post nuevo con el slug de uno existente: error de slug repetido.
+- [ ] Post nuevo: en el panel **Markdown**, el autor es «Pablo García Ortega», con tildes.
 - [ ] Post nuevo completo con una imagen: el plan muestra la rama `post/es/<slug>`, el `index.md` y la imagen en la carpeta del día. **Crear la rama y abrir el PR** da el enlace; en GitHub, el PR tiene un solo commit con los dos ficheros y la vista previa de Azure muestra el post con su imagen.
 - [ ] Cambia el post después de comprobar y pulsa publicar: pide comprobar otra vez. Comprueba y publica: el mismo PR recibe un segundo commit.
 - [ ] Comprueba y, sin publicar, cambia el idioma: al pulsar publicar pide comprobar otra vez. Igual al añadir una imagen.
@@ -143,11 +144,11 @@ Usa tu token real en un post de prueba y cierra el PR sin hacer merge al termina
 - [ ] Cambia el slug y comprueba: avisa de que el PR anterior sigue abierto. Vuelve a poner el de antes.
 - [ ] Cierra el PR sin borrar su rama y publica otra vez: el plan crea la rama `post/es/<slug>.2` a partir de `main`, y se abre otro PR.
 - [ ] Pulsa publicar y, antes de que termine, abre otro post: el PR aparece en **Borradores** en el post enviado, no en el que has abierto.
-- [ ] Abre un post publicado de tu copia del blog, cambia una frase y publica: el PR solo cambia esa frase y añade o cambia `lastmod`.
+- [ ] Abre un post publicado de tu copia del blog, cambia una frase y publica: el PR solo cambia esa frase, sin añadir ni cambiar `lastmod`.
 - [ ] Con tu copia del blog desactualizada respecto a `main`, abrir y publicar un post dice que hagas `git pull`.
 - [ ] Tras publicar, el borrador aparece en la lista como «publicado en el PR #n». Edita algo: pasa a «cambios sin publicar después del PR #n».
 - [ ] Haz merge de un PR de prueba sin haber editado después. Con GitHub conectado, abre **Borradores** desde otro post: ese borrador desaparece y la barra lo dice. Uno con cambios posteriores se queda.
-- [ ] Haz merge del PR de un post nuevo de prueba y edita su borrador. **Comprobar** ofrece un PR nuevo que cambia el post existente; en GitHub, solo lleva esa edición y `lastmod`. El slug y el translationKey pasan a solo lectura, el idioma desaparece y Ctrl+Z no los cambia.
+- [ ] Haz merge del PR de un post nuevo de prueba y edita su borrador. **Comprobar** ofrece un PR nuevo que cambia el post existente; en GitHub, solo lleva esa edición, sin `lastmod`. El slug y el translationKey pasan a solo lectura, el idioma desaparece y Ctrl+Z no los cambia.
 - [ ] Repítelo con un post abierto de tu copia, sin volver a abrirlo tras el merge.
 - [ ] Envía un post, cambia su título y su slug en el borrador, haz merge del PR y comprueba: el slug vuelve a ser el publicado, el título nuevo se queda y la barra lo avisa.
 - [ ] Tras el merge, cambia el `.md` en `main` y comprueba desde el borrador: dice que no lo sobrescribe y qué hacer, y no ofrece publicar.
