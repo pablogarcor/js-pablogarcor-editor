@@ -49,7 +49,7 @@ src/
 ├── github/
 │   ├── client.js   Cliente REST mínimo sobre fetch.
 │   ├── publish.js  Rama + commit con todos los ficheros + PR contra main.
-│   └── connection.js  El token (memoria o sessionStorage) y el cliente del blog.
+│   └── connection.js  El token (solo en memoria) y el cliente del blog.
 ├── media/
 │   └── webp.js     Imagen → WebP con OffscreenCanvas.
 ├── storage/
@@ -205,7 +205,7 @@ El contenido de los posts llega a la página solo como texto (`textContent`, `se
 
 Desde el editor, con **Publicar…**:
 
-1. **Conectar.** Pega el token (ver «Token» más abajo). Se comprueba contra el repo antes de aceptarlo y el campo se vacía. Vive en la memoria de la pestaña; si marcas «Recordarlo hasta cerrar la pestaña», también en `sessionStorage`. Nunca en `localStorage`.
+1. **Conectar.** Pega el token (ver «Token» más abajo). El campo se vacía y el token solo queda en la memoria de la pestaña: al recargarla hay que pegarlo otra vez. Antes de aceptarlo se comprueba que puede escribir en el repo, creando un blob suelto que no está en ninguna rama ni commit. El permiso Pull requests no se puede comprobar sin abrir un PR: si falta, el error sale al publicar. Si el token no es *fine-grained*, conecta, pero avisa.
 2. **Comprobar.** El editor guarda el borrador, lee los posts de `main` y llama a `preparePublish`, que junta:
    - los errores y avisos de `validatePost` (título, fecha, slug, imágenes, texto alternativo…);
    - los de `checkIdentity` contra los posts de `main` (slug repetido, translationKey repetido, traducción enlazada);
@@ -257,16 +257,21 @@ Un *fine-grained personal access token* con lo mínimo:
 
 - Repositorio: solo `pablogarcor/js-pablogarcor-web`.
 - Permisos: **Contents: Read and write** y **Pull requests: Read and write**. Metadata: Read se añade solo.
-- Caducidad corta (por ejemplo 90 días).
+- Caducidad corta: 90 días como mucho. Es lo que limita el daño si alguien se hace con él.
 
-**Riesgo:** con ese token se puede crear, cambiar o borrar cualquier fichero del repo en cualquier rama a la que tenga acceso. No puede tocar `.github/workflows` porque no tiene el permiso Workflows.
+**Riesgo:** quien tenga ese token puede:
+- crear, cambiar o borrar cualquier fichero del repo en las ramas sin proteger, y borrar esas ramas;
+- abrir, cambiar y cerrar PR;
+- mergear un PR en `main`, es decir, publicar en la web. La regla de `main` no lo impide, porque no pide aprobaciones. Sale de la documentación de GitHub; no se ha probado.
 
-Para que el daño posible se limite a ramas, crea una regla de rama sobre `main` con estas opciones:
+No puede tocar `.github/workflows` porque no tiene el permiso Workflows, ni otros repos. Si crees que alguien lo ha visto, revócalo en GitHub.
+
+La regla de rama sobre `main` solo evita que se escriba en ella sin pasar por un PR. Usa estas opciones:
 - *Require a pull request before merging*, sin aprobaciones obligatorias (no puedes aprobar tus propios PR).
 - Nadie en la lista de *bypass*.
 - Bloqueo de force push y de borrado.
 
-En el editor, el token debe vivir en memoria o en `sessionStorage`, nunca en `localStorage`. Además, el editor debe ejecutarse en local: cualquier fallo XSS en una página publicada podría leer el token.
+En el editor, el token vive solo en memoria, nunca en `localStorage` ni en `sessionStorage`: el navegador escribe los dos en disco sin cifrar. Además, el editor debe ejecutarse en local: cualquier fallo XSS en una página publicada podría leer el token.
 
 ## Tests
 
