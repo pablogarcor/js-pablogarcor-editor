@@ -113,9 +113,10 @@ También puedes empezar un **Nuevo post**. Lo que escribes se guarda solo como b
 
 Encima del texto está el formulario del front matter. En un post nuevo:
 - el slug sigue al título (con `slugify`) hasta que lo escribes a mano, y el translationKey sigue al slug; si vacías el campo, vuelve a seguirlo;
-- la fecha es la de hoy en Europe/Madrid y el autor es fijo;
+- la fecha es la de hoy en Europe/Madrid y el autor es fijo, «Pablo García Ortega»;
 - las etiquetas se escriben separadas por comas y se guardan como lista, sin repetidas;
-- la descripción cuenta caracteres hasta 160.
+- la descripción cuenta caracteres hasta 160;
+- en inglés, un título de más de 48 caracteres da un aviso, que no impide publicar.
 
 En un post abierto, o en un borrador cuyo PR ya está mergeado, el slug y el translationKey no se pueden cambiar: el slug es la URL publicada. Editar un campo reescribe solo su línea del front matter.
 
@@ -211,7 +212,7 @@ Desde el editor, con **Publicar…**:
 2. **Comprobar.** El editor guarda el borrador, lee los posts de `main` y llama a `preparePublish`, que junta:
    - los errores y avisos de `validatePost` (título, fecha, slug, imágenes, texto alternativo…);
    - los de `checkIdentity` contra los posts de `main` (slug repetido, translationKey repetido, traducción enlazada);
-   - en un post publicado: que esté en `main` tal como lo abriste (si no, toca `git pull` en tu copia del blog), que tenga cambios, y su ruta e idioma, que salen del repo. Se le pone `lastmod` de hoy;
+   - en un post publicado: que esté en `main` tal como lo abriste (si no, toca `git pull` en tu copia del blog), que tenga cambios, y su ruta e idioma, que salen del repo. No se añade ni se cambia `lastmod`: la fecha de modificación sale de git;
    - un aviso si hay un shortcode escrito como texto o código: Hugo lo ejecutaría igualmente, o no podría construir la web. El aviso dice cómo escribirlo para que se lea tal cual;
    - un aviso si el Markdown que se va a enviar, vuelto a leer, no da los mismos bloques que muestra el editor. Pasa, por ejemplo, con un comentario HTML sin cerrar en un bloque sin editar;
    - solo se suben las imágenes nuevas que el post sigue usando, y ninguna puede llamarse como un fichero que ya esté en `main`: sería sobrescribirlo.
@@ -227,7 +228,7 @@ El borrador recuerda qué ficheros envió a cada PR y el hash de cada uno. Con e
 - **Con otro slug o idioma, el PR es otro.** El anterior sigue abierto y hay que cerrarlo en GitHub: la comprobación lo avisa mientras siga abierto.
 
 **Seguir editando después del merge.** Si el PR del borrador ya está mergeado, no hace falta volver a abrir el post. El editor lo mira al comprobar y, con GitHub conectado, al abrir el borrador:
-- **Si `main` tiene el post tal como se envió**, esa versión pasa a ser el original del borrador. El PR nuevo cambia el post existente y solo lleva lo editado después del envío, además del `lastmod`. Las imágenes que ya están en `main` no se vuelven a subir.
+- **Si `main` tiene el post tal como se envió**, esa versión pasa a ser el original del borrador. El PR nuevo cambia el post existente y solo lleva lo editado después del envío. Las imágenes que ya están en `main` no se vuelven a subir.
 - **Si el post ha cambiado en `main`**, no se sobrescribe: la comprobación lo dice y explica cómo pasar los cambios al fichero nuevo. El borrador se conserva.
 - **El slug, el translationKey y el idioma quedan fijados** a los publicados. Si los habías cambiado después de enviar el post, vuelven a su valor y la barra de estado lo avisa. Deshacer tampoco los cambia.
 

@@ -21,7 +21,7 @@ test('a new post has the blog front matter, in the blog order', () => {
   doc = insertBlock(doc, 0, blocks.paragraph([text('Hola.')]));
   assert.equal(
     serializeMarkdown(doc),
-    '---\ntitle: "Escribir a mano"\ndate: 2026-11-03\nslug: "escribir-a-mano"\ntranslationKey: "escribir-a-mano"\nauthor: "Pablo Garcia Ortega"\ntags: ["Reflexión"]\ndescription: "Sobre escribir."\n---\n\nHola.\n',
+    '---\ntitle: "Escribir a mano"\ndate: 2026-11-03\nslug: "escribir-a-mano"\ntranslationKey: "escribir-a-mano"\nauthor: "Pablo García Ortega"\ntags: ["Reflexión"]\ndescription: "Sobre escribir."\n---\n\nHola.\n',
   );
 });
 
@@ -64,6 +64,15 @@ test('validation before publishing', () => {
   assert.ok(validatePost(renamed, { images: ['screenshot.png'], publishedSlug: 'a-post' }).errors.some((e) => e.includes('slug')));
 });
 
+test('a long title is a warning only in a new English post', () => {
+  const titled = (/** @type {number} */ n) => newPost({ lang: 'en', title: 'a'.repeat(n), date: '2026-11-03', tags: ['Linux'], description: 'Short.' });
+  const about = (/** @type {number} */ n, /** @type {string | undefined} */ newPostLang) => validatePost(titled(n), { newPostLang }).warnings.filter((w) => w.includes('título'));
+  assert.deepEqual(about(48, 'en'), []);
+  assert.deepEqual(about(49, 'en'), ['El título tiene 49 caracteres; en los posts en inglés, como mucho 48.']);
+  assert.deepEqual(about(49, 'es'), []);
+  assert.deepEqual(about(49, undefined), [], 'a published post');
+});
+
 test('publish plan for a new post with an image', () => {
   let doc = newPost({ lang: 'en', title: 'Fixing things', date: '2026-11-03', tags: ['DIY'], description: 'How.' });
   doc = insertBlock(doc, 0, blocks.image({ src: 'broken-part.webp', alt: 'The broken part' }));
@@ -100,10 +109,10 @@ test('a shortcode written as text or code is reported', () => {
   for (const block of harmless) assert.deepEqual(warnings(block), [], JSON.stringify(block));
 });
 
-test('publish plan for an edit can stamp lastmod', () => {
+test('publish plan for an edit', () => {
   const doc = newPost({ lang: 'es', title: 'Viejo', date: '2026-01-01' });
-  const plan = planPublish({ doc, lang: 'es', existingPaths: [], path: 'content/es/blog/2026/01/01/viejo.md', lastmod: '2026-11-03' });
-  assert.match(String(plan.files[0].content), /\ndate: 2026-01-01\nlastmod: 2026-11-03\n/);
+  const plan = planPublish({ doc, lang: 'es', existingPaths: [], path: 'content/es/blog/2026/01/01/viejo.md' });
+  assert.equal(plan.files[0].content, serializeMarkdown(doc));
   assert.equal(plan.message, 'content: update post "Viejo"');
 });
 
@@ -138,11 +147,11 @@ test('editing the metadata of a new post writes the blog front matter', () => {
     date: '2026-11-05',
     slug: 'mi-primer-post',
     translationKey: 'mi-primer-post',
-    author: 'Pablo Garcia Ortega',
+    author: 'Pablo García Ortega',
     tags: ['Hugo', 'Blog'],
     description: 'Una prueba.',
   });
-  assert.match(serializeMarkdown(doc), /^---\ntitle: "Mi primer post"\ndate: 2026-11-05\nslug: "mi-primer-post"\ntranslationKey: "mi-primer-post"\nauthor: "Pablo Garcia Ortega"\ntags: \["Hugo", "Blog"\]\ndescription: "Una prueba."\n---\n/);
+  assert.match(serializeMarkdown(doc), /^---\ntitle: "Mi primer post"\ndate: 2026-11-05\nslug: "mi-primer-post"\ntranslationKey: "mi-primer-post"\nauthor: "Pablo García Ortega"\ntags: \["Hugo", "Blog"\]\ndescription: "Una prueba."\n---\n/);
 });
 
 test('a post with only empty paragraphs is empty', () => {

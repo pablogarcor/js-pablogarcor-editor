@@ -129,7 +129,8 @@ export function adoptMerged({ doc, lang, opened, publishedSlug, images }, merged
 
   /** @type {Record<string, any>} */
   const values = { slug, translationKey };
-  // Publishing an edit adds lastmod to the file, not to the draft.
+  // The editor used to add lastmod to the file it sent, not to the draft: if
+  // main has one, the draft takes it, or the next edit would delete it.
   const lastmod = source === null ? undefined : metaOf(parseMarkdown(source)).lastmod;
   if (lastmod !== undefined) values.lastmod = lastmod;
   const inMain = new Set(source === null ? [] : merged.images);

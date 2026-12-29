@@ -52,17 +52,26 @@ test('a translation is recognised', () => {
   assert.equal(r.translationOf.slug, 'hazme-casio');
 });
 
-test('an edited post is found by its original file and gets lastmod', () => {
+test('an edited post is found by its original file, and gets no lastmod', () => {
   const doc = parseMarkdown(published);
   const edited = insertText(doc, caret({ block: doc.blocks[0].id, item: 0, offset: 6 }), ' Más.').doc;
-  const r = preparePublish({ doc: edited, lang: 'en', original: published, images: [], repo, today: '2026-11-06' });
+  const r = preparePublish({ doc: edited, lang: 'en', original: published, images: [], repo });
   assert.deepEqual(r.errors, []);
   assert.equal(r.lang, 'es', 'the language comes from the path, not the form');
   assert.equal(r.path, 'content/es/blog/2026/06/18/index.md');
   assert.equal(r.plan.branch, 'post/es/hazme-casio');
-  assert.match(r.plan.files[0].content, /lastmod: 2026-11-06\n/);
-  assert.match(r.plan.files[0].content, /Texto. Más.\n/);
+  assert.equal(r.plan.files[0].content, published.replace('Texto.', 'Texto. Más.'), 'only the edited line changes');
   assert.equal(r.plan.files.length, 1, 'the existing image is not uploaded again');
+});
+
+test('publishing an edit keeps the lastmod and the author the post already has', () => {
+  const source = published.replace('date: 2026-06-18\n', 'date: 2026-06-18\nlastmod: 2026-06-19\n').replace('tags:', 'author: "Pablo Garcia Ortega"\ntags:');
+  const doc = parseMarkdown(source);
+  const edited = insertText(doc, caret({ block: doc.blocks[0].id, item: 0, offset: 6 }), ' Más.').doc;
+  const posts = repo.posts.map((p) => (p.source === published ? { ...p, source } : p));
+  const r = preparePublish({ doc: edited, lang: 'es', original: source, images: [], repo: { ...repo, posts } });
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.plan.files[0].content, source.replace('Texto.', 'Texto. Más.'));
 });
 
 test('an edited post that is not in main as opened, or has no changes, is blocked', () => {
@@ -70,6 +79,26 @@ test('an edited post that is not in main as opened, or has no changes, is blocke
   assert.match(preparePublish({ doc, lang: 'es', original: published, images: [], repo }).errors.join(' '), /No hay cambios/);
   const stale = published.replace('Texto.', 'Texto viejo.');
   assert.match(preparePublish({ doc: parseMarkdown(stale), lang: 'es', original: stale, images: [], repo }).errors.join(' '), /git pull/);
+});
+
+test('a long English title warns without blocking the plan', () => {
+  const doc = newDoc({ title: 'a'.repeat(49), slug: 'largo', translationKey: 'largo', tags: ['x'], description: 'd' });
+  const en = preparePublish({ doc, lang: 'en', original: null, images: [], repo });
+  assert.deepEqual(en.errors, []);
+  assert.match(en.warnings.join(' '), /El título tiene 49 caracteres/);
+  assert.ok(en.plan);
+  assert.deepEqual(preparePublish({ doc, lang: 'es', original: null, images: [], repo }).warnings, []);
+});
+
+test('a long title in a published English post does not warn', () => {
+  const source = fm({ title: 'a'.repeat(60), slug: 'long', translationKey: 'long', tags: ['x'], description: 'd' }).replace('---\n', '---\ndate: 2026-06-19\n') + '\nText.\n';
+  const path = 'content/en/blog/2026/06/19/index.md';
+  const doc = parseMarkdown(source);
+  const edited = insertText(doc, caret({ block: doc.blocks[0].id, item: 0, offset: 5 }), ' More.').doc;
+  const r = preparePublish({ doc: edited, lang: 'en', original: source, images: [], repo: { paths: [path], posts: [{ ...postRef(path, source), source }] } });
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.warnings, []);
+  assert.ok(r.plan);
 });
 
 test('validatePost errors block the plan', () => {

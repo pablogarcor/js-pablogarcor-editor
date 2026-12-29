@@ -154,7 +154,7 @@ function refresh() {
   saveError.textContent = save.error === null ? '' : `No se ha podido guardar el borrador: ${message(save.error)} (se reintentará con el próximo cambio)`;
   if (notice) setStatus(notice, 'error');
   else setStatus(parts.join(' · '));
-  metaForm.sync(metaOf(doc), validatePost(doc, { images: [...images.keys()], publishedSlug: publishedSlug ?? undefined }), lang);
+  metaForm.sync(metaOf(doc), validatePost(doc, { images: [...images.keys()], publishedSlug: publishedSlug ?? undefined, newPostLang: opened ? undefined : lang }), lang);
 
   // Serializing the whole post on every key is cheap, but not needed more
   // than a few times per second.

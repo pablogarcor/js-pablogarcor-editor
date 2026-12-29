@@ -277,8 +277,6 @@ function diff(gh, branch) {
   return out;
 }
 
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
-
 test('a new post edited after its merge: a change of the same post, in another PR', async () => {
   const gh = fakeGitHub({ files: MAIN });
   const s = session({ images: { 'n.webp': 'A' } });
@@ -293,7 +291,7 @@ test('a new post edited after its merge: a change of the same post, in another P
   assert.equal(s.published.number, 2);
   const branch = s.published.branch;
   assert.deepEqual(gh.commits[gh.branches[branch]].parents, [gh.branches.main]);
-  assert.deepEqual(diff(gh, branch), { [`${DAY}/28/n/index.md`]: ['-Hola.', `+lastmod: ${today()}`, '+Hola otra vez.'] });
+  assert.deepEqual(diff(gh, branch), { [`${DAY}/28/n/index.md`]: ['-Hola.', '+Hola otra vez.'] });
 
   // The second PR goes on from the stored draft, and after its merge comes a third.
   const back = fromDraft(structuredClone(toDraft(s)));
@@ -316,6 +314,14 @@ test('an opened post, merged and edited again, is published without opening it a
   await send(gh, s);
   assert.equal(s.published.number, 2);
   assert.deepEqual(diff(gh, s.published.branch), { [OLD]: ['-Dos.', '+Tres.'] });
+});
+
+test('a lastmod sent by an older version of the editor stays after the merge', () => {
+  const source = inMain.replace('date: 2026-01-02\n', 'date: 2026-01-02\nlastmod: 2026-12-28\n');
+  const doc = parseMarkdown(inMain); // the draft never had it
+  const merged = { path: OLD, lang: 'es', slug: 'viejo', translationKey: 'viejo', source, images: [] };
+  const next = adoptMerged({ doc, lang: 'es', opened: { name: 'viejo.md', source: inMain }, publishedSlug: 'viejo', images: [] }, merged);
+  assert.equal(serializeMarkdown(next.fix(doc)), source);
 });
 
 test('an image added after the merge is sent; one already in main is not', async () => {
