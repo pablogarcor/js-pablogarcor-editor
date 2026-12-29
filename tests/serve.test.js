@@ -1,6 +1,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CSP, createEditorServer, resolvePath } from '../serve.js';
 
@@ -68,4 +71,39 @@ test('only GET and HEAD', async () => {
   const head = await get('/', { method: 'HEAD' });
   assert.equal(head.status, 200);
   assert.equal(head.body, '');
+});
+
+/** Runs `node <file>` until it exits or says it is listening. */
+function run(file, env) {
+  return new Promise((done, fail) => {
+    const child = spawn(process.execPath, [file], { env: { ...process.env, ...env } });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (c) => {
+      out += c;
+      if (out.includes('\n')) child.kill();
+    });
+    child.stderr.on('data', (c) => (err += c));
+    child.on('error', fail);
+    child.on('close', (code) => done({ code, out, err }));
+  });
+}
+
+test('a port in use is explained in one sentence', async () => {
+  const r = await run(join(root, 'serve.js'), { PORT: String(port) });
+  assert.equal(r.code, 1);
+  assert.match(r.err, new RegExp(`^El puerto ${port} ya está en uso.*\\n$`));
+});
+
+test('starts when run through a symbolic link', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'editor-'));
+  try {
+    symlinkSync(root, join(dir, 'editor'));
+    symlinkSync(join(root, 'serve.js'), join(dir, 'serve.js'));
+    for (const file of [join(dir, 'editor', 'serve.js'), join(dir, 'serve.js')]) {
+      assert.match((await run(file, { PORT: '0' })).out, /^Editor en http/, file);
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });

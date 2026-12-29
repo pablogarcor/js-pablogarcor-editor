@@ -4,6 +4,7 @@ import { imageFile, isNarrow, postRef, preparePublish, setNarrow, takenImageName
 import { parseMarkdown } from '../src/markdown/parse.js';
 import { caret, insertText } from '../src/model/editing.js';
 import { blocks, insertBlock, updateBlock } from '../src/model/document.js';
+import { text } from '../src/model/inline.js';
 import { serializeMarkdown } from '../src/markdown/serialize.js';
 import { imageName } from '../src/media/webp.js';
 
@@ -33,7 +34,7 @@ test('a new post: checks pass and the plan puts it on its own branch', () => {
   assert.deepEqual(r.errors, []);
   assert.deepEqual(r.warnings, ['Una imagen añadida ya no se usa y no se subirá.']);
   assert.equal(r.plan.branch, 'post/es/nuevo');
-  assert.deepEqual(r.plan.files.map((f) => f.path), ['content/es/blog/2026/11/05/index.md', 'content/es/blog/2026/11/05/nuevo.webp']);
+  assert.deepEqual(r.plan.files.map((f) => f.path), ['content/es/blog/2026/11/05/nuevo/index.md', 'content/es/blog/2026/11/05/nuevo/nuevo.webp']);
 });
 
 test('a new post with a slug that already exists is blocked', () => {
@@ -123,7 +124,7 @@ test('a new image cited with #narrow is uploaded under its file name', () => {
   const r = preparePublish({ doc, lang: 'es', original: null, images: [image('nuevo.webp')], repo });
   assert.deepEqual(r.errors, []);
   assert.deepEqual(r.warnings, []);
-  assert.deepEqual(r.plan.files.map((f) => f.path), ['content/es/blog/2026/11/05/index.md', 'content/es/blog/2026/11/05/nuevo.webp']);
+  assert.deepEqual(r.plan.files.map((f) => f.path), ['content/es/blog/2026/11/05/nuevo/index.md', 'content/es/blog/2026/11/05/nuevo/nuevo.webp']);
   assert.match(r.plan.files[0].content, /!\[Foto\]\(nuevo\.webp#narrow\)/);
 });
 
@@ -155,10 +156,29 @@ test('a new image that would overwrite a file in main is blocked', () => {
   assert.equal(r.errors.length, 1);
   assert.match(r.errors[0], /"hazme-casio\.webp" se llama igual que un fichero que ya está en main/);
 
-  // Also in a new post, when its folder already has a file with that name.
+  // Also in a new post, when its folder already exists.
   const fresh = newDoc({ title: 'Nuevo', slug: 'nuevo', translationKey: 'nuevo', tags: ['x'], description: 'd' }, '![Foto](nuevo.webp#narrow)');
-  const paths = [...repo.paths, 'content/es/blog/2026/11/05/nuevo.webp'];
+  const paths = [...repo.paths, 'content/es/blog/2026/11/05/nuevo/nuevo.webp'];
   const n = preparePublish({ doc: fresh, lang: 'es', original: null, images: [image('nuevo.webp')], repo: { ...repo, paths } });
   assert.equal(n.plan, null);
-  assert.match(n.errors.join(' '), /ya está en main/);
+  assert.match(n.errors.join(' '), /Ya existe content\/es\/blog\/2026\/11\/05\/nuevo\//);
+});
+
+test('the check says when the Markdown is not read back as the editor shows it', () => {
+  const meta = { title: 'Nuevo', slug: 'nuevo', translationKey: 'nuevo', tags: ['x'], description: 'd' };
+  const warnings = (...list) => {
+    const doc = { ...newDoc(meta), blocks: list };
+    const r = preparePublish({ doc, lang: 'es', original: null, images: [], repo });
+    assert.deepEqual(r.errors, []);
+    return r.warnings;
+  };
+  const p = (t) => blocks.paragraph([text(t)]);
+  const unclosed = /sin editar que empieza por "<!-- nota" parece mal cerrado/;
+  assert.match(warnings(p('Uno.'), blocks.raw('<!-- nota'), p('Dos.'), p('Tres.')).join(), unclosed);
+  assert.match(warnings(p('Uno.'), blocks.raw('<!-- nota')).join(), unclosed, 'also at the end: it would swallow the rest of the page');
+  assert.match(warnings(blocks.raw('```sh\nls'), p('Dos.')).join(), /"```sh" parece mal cerrado/);
+
+  assert.deepEqual(warnings(p('Uno.'), blocks.raw('<!-- nota -->'), p('Dos.')), []);
+  assert.deepEqual(warnings(blocks.raw('| a |\n|---|\n| 1 |\n\nY un párrafo.'), blocks.raw(''), p(''), p('Dos.')), [], 'several blocks in one, and empty ones');
+  assert.deepEqual(warnings(blocks.list({ items: [[text('a')]] }), blocks.list({ items: [[text('b')]] })), [], 'another marker is not a change');
 });

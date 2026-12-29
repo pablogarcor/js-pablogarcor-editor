@@ -314,7 +314,6 @@ button.button { font: inherit; color: inherit; }
   border-radius: 6px;
   background: var(--bg);
 }
-.publish .check { display: block; font-size: 0.85rem; margin: 0.3rem 0 0.6rem; }
 .publish .report li[data-kind="info"] { color: var(--fg); }
 .publish .report li[data-kind="info"]::before { content: "·"; }
 .publish #plan-summary { font-size: 0.9rem; }

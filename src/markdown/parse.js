@@ -275,7 +275,7 @@ function lazyOk(line) {
 }
 
 /** @param {string} line @returns {ItemStart | null} */
-function itemStart(line) {
+export function itemStart(line) {
   if (HR.test(line)) return null;
   const b = BULLET.exec(line);
   if (b) return { ordered: false, marker: b[2], number: 1, indent: b[1].length, markerWidth: 1, spacing: b[3], content: b[4] };

@@ -77,6 +77,7 @@ for (const post of posts) {
     const edited = insertText(doc, caret({ block: block.id, item: 0, offset: 0 }), 'X').doc;
     const r = preparePublish({ doc: edited, lang: 'es', original: post.source, images: [], repo });
     assert.deepEqual(r.errors, []);
+    assert.doesNotMatch(r.warnings.join('\n'), /shortcode|mal cerrado|no se leerá/, 'no false alarms');
     assert.equal(r.path, `content/${post.name}`);
     assert.equal(r.plan.files.length, 1);
     const written = parseMarkdown(r.plan.files[0].content);

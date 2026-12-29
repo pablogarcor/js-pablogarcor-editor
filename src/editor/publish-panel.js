@@ -38,9 +38,9 @@ export function createPublishPanel(scope, { current, beforeCheck, onMerged, setS
   const connectForm = q('#connect-form');
   const connected = q('#publish-connected');
   const tokenInput = /** @type {HTMLInputElement} */ (q('#token'));
-  const remember = /** @type {HTMLInputElement} */ (q('#token-remember'));
   const connectButton = /** @type {HTMLButtonElement} */ (q('#connect'));
   const connectError = q('#connect-error');
+  const tokenWarning = q('#token-warning');
   const checkButton = /** @type {HTMLButtonElement} */ (q('#check'));
   const report = q('#publish-report');
   const planBox = q('#publish-plan');
@@ -79,7 +79,9 @@ export function createPublishPanel(scope, { current, beforeCheck, onMerged, setS
     connectButton.disabled = true;
     connectError.textContent = 'Comprobando el token…';
     try {
-      await connect(tokenInput.value, { remember: remember.checked });
+      const { warning } = await connect(tokenInput.value);
+      tokenWarning.textContent = warning ?? '';
+      tokenWarning.hidden = !warning;
       connectError.textContent = '';
       render();
       void check();

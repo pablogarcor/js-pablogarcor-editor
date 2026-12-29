@@ -132,7 +132,9 @@ Usa tu token real en un post de prueba y cierra el PR sin hacer merge al termina
 
 - [ ] Tras actualizar `serve.js`, reinicia `node serve.js`: la CSP nueva permite conectar con `api.github.com`. Sin reiniciar, conectar dice «No se puede conectar con GitHub».
 - [ ] **Publicar…** con un token mal copiado: «GitHub no acepta el token». El campo queda vacío.
-- [ ] Con el token bueno y sin marcar «Recordarlo», recarga: pide el token otra vez. Marcándolo, recarga: sigue conectado. Cierra la pestaña y vuelve: lo pide.
+- [ ] Con un token *fine-grained* de solo lectura (Contents: Read-only): «El token es válido, pero no puede escribir en…». No conecta. En la consola solo sale el 403 de GitHub.
+- [ ] Con un token clásico (`ghp_…`) que pueda escribir: conecta y avisa de que no es *fine-grained*. Al desconectar y conectar con el bueno, el aviso desaparece. Borra el clásico en GitHub al terminar.
+- [ ] Con el token bueno, conecta sin avisos y no crea ninguna rama ni commit en el repo. Recarga: pide el token otra vez. No hay opción de recordarlo.
 - [ ] Post nuevo sin título: la comprobación lo dice y no ofrece publicar.
 - [ ] Post nuevo con el slug de uno existente: error de slug repetido.
 - [ ] Post nuevo: en el panel **Markdown**, el autor es «Pablo García Ortega», con tildes.
@@ -153,9 +155,9 @@ Usa tu token real en un post de prueba y cierra el PR sin hacer merge al termina
 - [ ] Envía un post, cambia su título y su slug en el borrador, haz merge del PR y comprueba: el slug vuelve a ser el publicado, el título nuevo se queda y la barra lo avisa.
 - [ ] Tras el merge, cambia el `.md` en `main` y comprueba desde el borrador: dice que no lo sobrescribe y qué hacer, y no ofrece publicar.
 - [ ] **Desconectar** vacía el token; recargar no lo recupera.
-- [ ] En DevTools → Application: el token no está en Local Storage ni en IndexedDB.
+- [ ] En DevTools → Application: el token no está en Local Storage, Session Storage ni IndexedDB. Tampoco aparece en la consola.
 
 ## Resto
 
 - [ ] Si recargas justo después de escribir (antes de que diga «borrador guardado»), el navegador avisa antes de salir.
-- [ ] En la consola del navegador no hay errores, tampoco de CSP. El único esperable es el 401 de la prueba del token mal copiado.
+- [ ] En la consola del navegador no hay errores, tampoco de CSP. Los únicos esperables son el 401 del token mal copiado y el 403 del de solo lectura.

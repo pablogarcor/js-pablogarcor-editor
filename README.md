@@ -49,7 +49,7 @@ src/
 ├── github/
 │   ├── client.js   Cliente REST mínimo sobre fetch.
 │   ├── publish.js  Rama + commit con todos los ficheros + PR contra main.
-│   └── connection.js  El token (memoria o sessionStorage) y el cliente del blog.
+│   └── connection.js  El token (solo en memoria) y el cliente del blog.
 ├── media/
 │   └── webp.js     Imagen → WebP con OffscreenCanvas.
 ├── storage/
@@ -92,6 +92,8 @@ Cada bloque que viene de un post existente guarda dos cosas:
 - **`sep`**: lo que había justo antes de él.
 
 Mientras no tocas un bloque, se vuelve a escribir desde `raw`. Así, abrir un post de 2024, corregir una frase y publicar produce un PR que solo cambia esa frase: los espacios al final y las dobles líneas en blanco de alrededor se quedan como estaban. Al editar un bloque, ese bloque pasa a escribirse desde el modelo con el estilo de la casa (`*` en listas, `**negrita**`, `*cursiva*`, `**_ambas_**`).
+
+Dos listas del mismo tipo que quedan seguidas se leerían como una sola. Para evitarlo, una de ellas se escribe con otro marcador (`-` en lugar de `*`, o `1)` en lugar de `1.`), aunque no la hayas editado.
 
 Cada bloque escrito desde el modelo se verifica: se vuelve a parsear y tiene que dar exactamente el mismo bloque. Si no lo da, se reintenta escapando más. Algunos casos no se pueden expresar con `**` o `_` según CommonMark, como `**"cita"**palabra`, donde la negrita acaba en puntuación pegada a una letra. En esos casos se escribe la letra vecina como entidad (`&#x70;`), que se ve igual. Es la misma solución que usa remark.
 
@@ -206,11 +208,13 @@ El contenido de los posts llega a la página solo como texto (`textContent`, `se
 
 Desde el editor, con **Publicar…**:
 
-1. **Conectar.** Pega el token (ver «Token» más abajo). Se comprueba contra el repo antes de aceptarlo y el campo se vacía. Vive en la memoria de la pestaña; si marcas «Recordarlo hasta cerrar la pestaña», también en `sessionStorage`, que el navegador puede escribir en disco. Nunca en `localStorage`.
+1. **Conectar.** Pega el token (ver «Token» más abajo). El campo se vacía y el token solo queda en la memoria de la pestaña: al recargarla hay que pegarlo otra vez. Antes de aceptarlo se comprueba que puede escribir en el repo, creando un blob suelto que no está en ninguna rama ni commit. El permiso Pull requests no se puede comprobar sin abrir un PR: si falta, el error sale al publicar. Si el token no es *fine-grained*, conecta, pero avisa.
 2. **Comprobar.** El editor guarda el borrador, lee los posts de `main` y llama a `preparePublish`, que junta:
    - los errores y avisos de `validatePost` (título, fecha, slug, imágenes, texto alternativo…);
    - los de `checkIdentity` contra los posts de `main` (slug repetido, translationKey repetido, traducción enlazada);
    - en un post publicado: que esté en `main` tal como lo abriste (si no, toca `git pull` en tu copia del blog), que tenga cambios, y su ruta e idioma, que salen del repo. No se añade ni se cambia `lastmod`: la fecha de modificación sale de git;
+   - un aviso si hay un shortcode escrito como texto o código: Hugo lo ejecutaría igualmente, o no podría construir la web. El aviso dice cómo escribirlo para que se lea tal cual;
+   - un aviso si el Markdown que se va a enviar, vuelto a leer, no da los mismos bloques que muestra el editor. Pasa, por ejemplo, con un comentario HTML sin cerrar en un bloque sin editar;
    - solo se suben las imágenes nuevas que el post sigue usando, y ninguna puede llamarse como un fichero que ya esté en `main`: sería sobrescribirlo.
 3. **Plan.** Si no hay errores, se muestra exactamente qué se enviará: rama, ficheros con su tamaño, mensaje del commit y título del PR. Si cambias el post después, hay que comprobar otra vez.
 4. **Crear la rama y abrir el PR.** Al terminar aparece el enlace al PR. Si sigues editando y vuelves a publicar, se actualiza la misma rama y el mismo PR.
@@ -247,8 +251,8 @@ Por debajo:
 
 Para no hacer commits en `main` por error, `postLocation` decide dónde va un post nuevo:
 - Sin imágenes: `dd/<slug>.md`.
-- Con imágenes: `dd/index.md` (un bundle de Hugo).
-- Si ese día ya hay un `dd/index.md`, o si el nuevo lleva imágenes y ya hay algún `.md` suelto: `dd/<slug>/index.md`.
+- Con imágenes: `dd/<slug>/index.md` (un bundle de Hugo), aunque sea el único post del día: puede haber otro del mismo día en un PR abierto, y en `main` no se ve.
+- Sin imágenes, si ese día ya hay un `dd/index.md` (posts antiguos): `dd/<slug>/index.md`.
 
 Dos posts sin imágenes del mismo día van sueltos en la misma carpeta (`dd/a.md` y `dd/b.md`).
 
@@ -260,18 +264,21 @@ Un *fine-grained personal access token* con lo mínimo:
 
 - Repositorio: solo `pablogarcor/js-pablogarcor-web`.
 - Permisos: **Contents: Read and write** y **Pull requests: Read and write**. Metadata: Read se añade solo.
-- Caducidad corta (por ejemplo 90 días).
+- Caducidad corta: 90 días como mucho. Es lo que limita el daño si alguien se hace con él.
 
-**Riesgo:** con ese token se puede crear, cambiar o borrar cualquier fichero del repo en cualquier rama a la que tenga acceso. No puede tocar `.github/workflows` porque no tiene el permiso Workflows.
+**Riesgo:** quien tenga ese token puede:
+- crear, cambiar o borrar cualquier fichero del repo en las ramas sin proteger, y borrar esas ramas;
+- abrir, cambiar y cerrar PR;
+- mergear un PR en `main`, es decir, publicar en la web. La regla de `main` no lo impide, porque no pide aprobaciones. Sale de la documentación de GitHub; no se ha probado.
 
-Una regla de rama sobre `main` evita que se escriba en ella directamente. Usa estas opciones:
+No puede tocar `.github/workflows` porque no tiene el permiso Workflows, ni otros repos. Si crees que alguien lo ha visto, revócalo en GitHub.
+
+La regla de rama sobre `main` solo evita que se escriba en ella sin pasar por un PR. Usa estas opciones:
 - *Require a pull request before merging*, sin aprobaciones obligatorias (no puedes aprobar tus propios PR).
 - Nadie en la lista de *bypass*.
 - Bloqueo de force push y de borrado.
 
-La regla no limita el token a las ramas: como no pide aprobaciones, sus permisos deberían bastar para abrir un PR y mergearlo por la API, es decir, para publicar en la web (según la documentación de GitHub; no se ha probado). Por eso importa que caduque pronto.
-
-En el editor, el token debe vivir en memoria o en `sessionStorage`, nunca en `localStorage`. Con `sessionStorage` («Recordarlo hasta cerrar la pestaña») el navegador puede escribirlo en disco: Chrome lo guarda sin cifrar en el perfil, y puede seguir ahí después de cerrarlo. Además, el editor debe ejecutarse en local: cualquier fallo XSS en una página publicada podría leer el token.
+En el editor, el token vive solo en memoria, nunca en `localStorage` ni en `sessionStorage`: el navegador escribe los dos en disco sin cifrar. Además, el editor debe ejecutarse en local: cualquier fallo XSS en una página publicada podría leer el token.
 
 ## Tests
 
