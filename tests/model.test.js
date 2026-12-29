@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addMark, deleteRange, hasMark, insertText, marksAt, normalizeRuns, plainText, text, toggleMark } from '../src/model/inline.js';
 import { blocks, convertBlock, createDocument, moveBlock, updateBlock } from '../src/model/document.js';
-import { createHistory, push, redo, undo } from '../src/model/history.js';
+import { createHistory, mapHistory, push, redo, undo } from '../src/model/history.js';
 import { parseMarkdown } from '../src/markdown/parse.js';
 
 test('bold over a selection splits runs and merges them back', () => {
@@ -70,4 +70,14 @@ test('undo/redo, with typing grouped into one step', () => {
   assert.equal(h.present, 'a');
   h = redo(h);
   assert.equal(h.present, 'abc');
+});
+
+test('changing every version of the history: undo and redo cannot bring the old value back', () => {
+  let h = createHistory('a1');
+  h = push(h, 'b1', { group: 'g' });
+  h = push(h, 'c1');
+  h = undo(h);
+  h = mapHistory(h, (v) => v.replace('1', '2'));
+  assert.deepEqual([undo(h).present, h.present, redo(h).present], ['a2', 'b2', 'c2']);
+  assert.equal(h.group, null, 'what comes next is a step of its own');
 });

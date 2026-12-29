@@ -35,6 +35,11 @@ editor that publishes posts to pablogarcor/js-pablogarcor-web.
   never force-push or delete a branch. A file is deleted from a pull request
   only if this draft sent it there (`published.files`) and it is not in
   `main`; anything else in the branch is reported, not touched (`planUpdate`).
+- After the merge: `findMerged` (publish-flow.js) compares main with the hash
+  of what was sent, and `adoptMerged` (src/storage/draft.js) makes that file
+  the draft's original. If main has anything else, never overwrite it. From
+  then on slug, translationKey and language are fixed, in the undo history too
+  (`fixMeta` in editor.js).
 - `src/media/webp.js`: browser only.
 - `src/editor/view.js`: what the page shows, as plain objects. No DOM, so it
   stays testable in Node.
@@ -55,7 +60,13 @@ editor that publishes posts to pablogarcor/js-pablogarcor-web.
   only from the same post. A new block type or field must be added here too.
 - `src/storage/draft.js`: what a draft holds (the post as Markdown, its
   images, the session state); pure and tested. `src/storage/drafts.js` is
-  the IndexedDB wrapper, browser only. Drafts never leave the browser.
+  the IndexedDB wrapper, browser only. Drafts never leave the machine: the
+  only way out of the browser is the copy the user downloads.
+- `src/storage/draft-file.js`: that copy, a .zip (`zip.js`, no compression).
+  It copies known fields only and checks every value when reading: a new
+  draft field must be added there too, with a test, or copies lose it. Raise
+  `VERSION` if older editors could not read the file without losing data, and
+  keep reading the previous ones. Loading always creates a new draft.
 - `src/storage/draft-saver.js`: when the open post is saved, what is still
   pending and what to do when a save fails or another tab changed the draft.
   No DOM, the store is passed in; any change here needs a test. Never write or

@@ -119,6 +119,11 @@ Arranca con `node serve.js`, abre http://localhost:8000 y despliega el panel **M
 - [ ] Abre el mismo borrador en dos pestañas: la segunda avisa. Escribe en las dos: la segunda que guarda dice «guardado aparte» y en **Borradores** están las dos versiones.
 - [ ] Con un borrador abierto en otra pestaña, **Borrar** no lo borra y lo avisa. Cierra esa pestaña: ya se puede.
 - [ ] Fallo al guardar: en la consola, `IDBObjectStore.prototype.put = () => { throw new Error('prueba'); }`. Escribe: el error aparece debajo de la barra y sigue ahí al escribir más. **Nuevo post**, **Abrir post…** y **Abrir** un borrador piden confirmación; al cancelar, el texto sigue. Recarga: el navegador avisa antes de salir.
+- [ ] **Descargar** un borrador con título, texto con tildes y una imagen: baja un `.zip` que se abre con el gestor de archivos y contiene `index.md`, `borrador.json` y la imagen.
+- [ ] Carga ese `.zip` con **Cargar copia…** en otro navegador, y en otro puerto (`PORT=9000 node serve.js`): aparece en la lista y, al abrirlo, están el texto, los datos del post y la imagen. Cargarlo otra vez añade otro borrador y no toca el primero.
+- [ ] Descarga el borrador abierto justo después de escribir: la copia lleva lo último.
+- [ ] **Cargar copia…** con otro `.zip` cualquiera: dice por qué no se puede y la lista no cambia.
+- [ ] En Firefox, al guardarse el primer borrador, pregunta si permites el almacenamiento persistente. Al negarlo, el editor sigue guardando y el panel **Borradores** avisa de que conviene descargar copias.
 - [ ] En un navegador sin IndexedDB el editor funciona, con el error de guardado a la vista desde el primer cambio. Un post nuevo vacío se puede cambiar sin que pregunte.
 
 ## Publicar
@@ -142,10 +147,14 @@ Usa tu token real en un post de prueba y cierra el PR sin hacer merge al termina
 - [ ] Con tu copia del blog desactualizada respecto a `main`, abrir y publicar un post dice que hagas `git pull`.
 - [ ] Tras publicar, el borrador aparece en la lista como «publicado en el PR #n». Edita algo: pasa a «cambios sin publicar después del PR #n».
 - [ ] Haz merge de un PR de prueba sin haber editado después. Con GitHub conectado, abre **Borradores** desde otro post: ese borrador desaparece y la barra lo dice. Uno con cambios posteriores se queda.
+- [ ] Haz merge del PR de un post nuevo de prueba y edita su borrador. **Comprobar** ofrece un PR nuevo que cambia el post existente; en GitHub, solo lleva esa edición y `lastmod`. El slug y el translationKey pasan a solo lectura, el idioma desaparece y Ctrl+Z no los cambia.
+- [ ] Repítelo con un post abierto de tu copia, sin volver a abrirlo tras el merge.
+- [ ] Envía un post, cambia su título y su slug en el borrador, haz merge del PR y comprueba: el slug vuelve a ser el publicado, el título nuevo se queda y la barra lo avisa.
+- [ ] Tras el merge, cambia el `.md` en `main` y comprueba desde el borrador: dice que no lo sobrescribe y qué hacer, y no ofrece publicar.
 - [ ] **Desconectar** vacía el token; recargar no lo recupera.
 - [ ] En DevTools → Application: el token no está en Local Storage ni en IndexedDB.
 
 ## Resto
 
 - [ ] Si recargas justo después de escribir (antes de que diga «borrador guardado»), el navegador avisa antes de salir.
-- [ ] En la consola del navegador no hay errores, tampoco de CSP.
+- [ ] En la consola del navegador no hay errores, tampoco de CSP. El único esperable es el 401 de la prueba del token mal copiado.

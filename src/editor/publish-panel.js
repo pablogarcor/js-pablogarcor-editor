@@ -11,7 +11,7 @@
  */
 
 import { connect, client, disconnect, explain, isConnected, OWNER, REPO } from '../github/connection.js';
-import { checkPublish, sameInput, sendPublish } from './publish-flow.js';
+import { checkPublish, findMerged, sameInput, sendPublish } from './publish-flow.js';
 
 /**
  * @typedef {import('./publish-flow.js').PublishInput} PublishInput
@@ -23,12 +23,15 @@ import { checkPublish, sameInput, sendPublish } from './publish-flow.js';
  * @param {{
  *   current: () => PublishInput,
  *   beforeCheck: () => Promise<void>,
+ *   onMerged: (merged: import('../storage/draft.js').Merged) => void,
  *   setStatus: (text: string, kind?: 'info' | 'error') => void,
  *   onPublished: (draftId: string | null, published: import('../storage/draft.js').Published) => void,
  * }} hooks
+ *   onMerged: the pull request of the open post is merged; `current` must
+ *   follow it from here on;
  *   onPublished: the post of that draft was sent; the open one may be another by now
  */
-export function createPublishPanel(scope, { current, beforeCheck, setStatus, onPublished }) {
+export function createPublishPanel(scope, { current, beforeCheck, onMerged, setStatus, onPublished }) {
   /** @param {string} selector */
   const q = (selector) => /** @type {HTMLElement} */ (scope.querySelector(selector));
   const panel = q('#publish-panel');
@@ -114,7 +117,10 @@ export function createPublishPanel(scope, { current, beforeCheck, setStatus, onP
       await beforeCheck();
       if (mine !== turn) return;
       report.append(item('Leyendo los posts de main…', 'info'));
-      const r = await checkPublish(client(), current());
+      const merged = await findMerged(client(), current().published);
+      if (mine !== turn) return;
+      if (merged) onMerged(merged);
+      const r = await checkPublish(client(), current(), merged);
       if (mine !== turn) return;
       report.replaceChildren(...r.errors.map((e) => item(e, 'error')), ...r.warnings.map((w) => item(w, 'warning')));
       if (!r.checked) return;
@@ -152,7 +158,7 @@ export function createPublishPanel(scope, { current, beforeCheck, setStatus, onP
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = `PR #${published.number}`;
-        result.append(link, ': revisa la vista previa de Azure y haz merge para publicarlo. Si sigues editando, vuelve a publicar y se actualizará el mismo PR.');
+        result.append(link, ': revisa la vista previa de Azure y haz merge para publicarlo. Si sigues editando, vuelve a publicar: se actualizará el mismo PR o, si ya está mergeado, se abrirá otro.');
       }
       planBox.hidden = true;
       checked = null;

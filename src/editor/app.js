@@ -7,9 +7,11 @@
  * shows, live, what would be written.
  *
  * Every change is saved as a draft in this browser (IndexedDB) a moment
- * later, images included (storage/draft-saver.js). Closing the tab or
- * switching posts saves first, and asks if that is not possible. "Publicar…" sends the post to a branch of the blog repository
- * and opens a pull request (publish-panel.js).
+ * later, images included (storage/draft-saver.js). Switching posts saves
+ * first, and asks if that is not possible. Closing the tab with something
+ * unsaved starts a save and makes the browser ask before leaving.
+ * "Publicar…" sends the post to a branch of the blog repository and opens a
+ * pull request (publish-panel.js).
  *
  * To open a post, the user picks its .md file and, optionally, its images in
  * the same dialog. Images are shown through blob: URLs.
@@ -19,13 +21,16 @@ import { parseMarkdown } from '../markdown/parse.js';
 import { serializeMarkdown } from '../markdown/serialize.js';
 import { imageFile, metaEdit, metaOf, newPost, referencedImages, takenImageNames, updateMeta, validatePost } from '../hugo/post.js';
 import { imageName, toWebp } from '../media/webp.js';
-import { canForget, describeWhen, fromDraft, publishState, worthSaving } from '../storage/draft.js';
+import { adoptMerged, canForget, describeWhen, fromDraft, publishState, toDraft, worthSaving } from '../storage/draft.js';
+import { draftFileName, draftFromFile, draftToFile } from '../storage/draft-file.js';
 import { createDraftSaver } from '../storage/draft-saver.js';
 import { client, isConnected } from '../github/connection.js';
 import { deleteDraft, getDraft, listDrafts, saveDraft, updateDraft } from '../storage/drafts.js';
 import { createOpenDrafts } from '../storage/open-drafts.js';
+import { keepStorage } from '../storage/persistence.js';
 import { createEditor } from './editor.js';
 import { createMetaForm } from './meta-form.js';
+import { findMerged } from './publish-flow.js';
 import { createPublishPanel } from './publish-panel.js';
 import { createToolbar } from './toolbar.js';
 
@@ -52,6 +57,7 @@ const sourceView = byId('source');
 const draftsButton = byId('drafts');
 const draftsPanel = byId('drafts-panel');
 const draftsList = byId('drafts-list');
+const draftsAtRisk = byId('drafts-at-risk');
 
 /** The images of the post being edited, by file name. */
 let images = /** @type {Map<string, PostImage>} */ (new Map());
@@ -60,7 +66,7 @@ let opened = /** @type {{ name: string, source: string } | null} */ (null);
 let dirty = false;
 /** Language of a new post (an opened one keeps the folder it came from). */
 let lang = 'es';
-/** The slug of an opened post: published, so it must not change. */
+/** The slug of an opened post, or of one whose pull request is merged: published, so it must not change. */
 let publishedSlug = /** @type {string | null} */ (null);
 /** Whether slug and translationKey still follow the title (new posts only). */
 let follow = { slugFollowsTitle: true, keyFollowsSlug: true };
@@ -177,10 +183,24 @@ function currentSession(id) {
 /** A save ended, well or badly. */
 function onSaveState() {
   // Saved apart from another tab: this tab now has another draft open.
-  const { id } = saver.state();
+  const { id, stored } = saver.state();
   if (id) openDrafts.hold(id);
+  if (stored) protectDrafts();
   refresh();
   if (!draftsPanel.hidden) void showDrafts({ cleanup: false });
+}
+
+let protecting = false;
+/**
+ * Once there is a draft to lose, asks the browser to keep it. Nothing waits
+ * for the answer: Firefox asks the user, who may take a while.
+ */
+function protectDrafts() {
+  if (protecting) return;
+  protecting = true;
+  void keepStorage().then((kept) => {
+    draftsAtRisk.hidden = kept;
+  });
 }
 
 /**
@@ -215,7 +235,7 @@ async function startSession(session, updatedAt) {
   draftsPanel.hidden = true;
   publishPanel.hide();
   publishButton.hidden = false;
-  metaForm.show(opened ? 'published' : 'new');
+  metaForm.show(opened || publishedSlug !== null ? 'published' : 'new');
   surface.hidden = false;
   sourcePanel.hidden = false;
   toolbar.show(true);
@@ -294,6 +314,14 @@ function draftItem(draft) {
     openDraft(draft.id).catch((err) => setStatus(`No se ha podido abrir el borrador: ${message(err)}`, 'error'));
   });
 
+  const downloadButton = document.createElement('button');
+  downloadButton.type = 'button';
+  downloadButton.className = 'button';
+  downloadButton.textContent = 'Descargar';
+  downloadButton.addEventListener('click', () => {
+    downloadDraft(draft.id).catch((err) => setStatus(`No se ha podido descargar el borrador: ${message(err)}`, 'error'));
+  });
+
   const removeButton = document.createElement('button');
   removeButton.type = 'button';
   removeButton.className = 'button';
@@ -319,7 +347,7 @@ function draftItem(draft) {
     }
   });
 
-  li.append(info, openButton, removeButton);
+  li.append(info, openButton, downloadButton, removeButton);
   return li;
 }
 
@@ -331,11 +359,105 @@ function draftItem(draft) {
 async function openDraft(id) {
   const draft = await getDraft(id);
   if (draft) {
-    await startSession(fromDraft(draft), draft.updatedAt);
+    if (await startSession(fromDraft(draft), draft.updatedAt)) void followMerged();
     return;
   }
+  await draftIsGone();
+}
+
+/** The list showed a draft that another tab has deleted. */
+async function draftIsGone() {
   await showDrafts({ cleanup: false });
   showNotice('Ese borrador ya no existe: se ha borrado en otra pestaña.');
+}
+
+/**
+ * Downloads a copy of a draft. The open one is taken from the page, not from
+ * the browser's storage: it is up to date even if it cannot be saved.
+ * @param {string} id
+ */
+async function downloadDraft(id) {
+  const open = saver.state();
+  // Its date is the one of its last change, not the one of the download.
+  const changedAt = open.savedAt && !open.pending ? new Date(open.savedAt) : new Date();
+  const draft = id === open.id ? toDraft(currentSession(id), changedAt) : await getDraft(id);
+  if (!draft) {
+    await draftIsGone();
+    return;
+  }
+  const url = URL.createObjectURL(await draftToFile(draft));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = draftFileName(draft);
+  link.click();
+  // The download reads the URL after the click.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  setStatus(`Copia descargada: ${link.download}`);
+}
+
+/**
+ * Adds downloaded drafts to the list. Each one is a new draft: loading a copy
+ * never changes the drafts that are already here, nor the open post.
+ * @param {File[]} files
+ */
+async function loadDrafts(files) {
+  const failed = [];
+  for (const file of files) {
+    try {
+      const draft = await draftFromFile(file, crypto.randomUUID());
+      await saveDraft(draft, null);
+      protectDrafts();
+    } catch (err) {
+      failed.push(`${file.name}: ${message(err)}`);
+    }
+  }
+  await showDrafts({ cleanup: false });
+  if (failed.length) showNotice(`No se ha podido cargar ${failed.join(' · ')}`);
+  else setStatus(files.length === 1 ? 'Copia cargada: está en Borradores.' : `${files.length} copias cargadas: están en Borradores.`);
+}
+
+const draftFileInput = /** @type {HTMLInputElement} */ (byId('draft-file'));
+draftFileInput.addEventListener('change', () => {
+  const files = [...(draftFileInput.files ?? [])];
+  draftFileInput.value = '';
+  if (files.length) void loadDrafts(files);
+});
+
+/**
+ * The pull request of the open post is merged: from here on it is a
+ * published post, with the version in main as its original.
+ * @param {import('../storage/draft.js').Merged} merged
+ */
+function onMerged(merged) {
+  const now = { doc: editor.getDocument(), lang, opened, publishedSlug, images: [...images].map(([name, img]) => ({ name, blob: img.blob, isNew: img.isNew })) };
+  const next = adoptMerged(now, merged);
+  if (!next) return;
+  opened = next.opened;
+  lang = next.lang;
+  publishedSlug = next.publishedSlug;
+  follow = { slugFollowsTitle: false, keyFollowsSlug: false };
+  for (const { name, isNew } of next.images) {
+    const img = images.get(name);
+    if (img) img.isNew = isNew;
+  }
+  metaForm.show('published');
+  const kept = notice;
+  editor.fixMeta(next.fix); // onChange: saves the draft and refreshes the page
+  if (kept) showNotice(kept);
+  if (next.restored) showNotice(`El PR #${merged.number} de este post está mergeado: su slug (${merged.slug}), su translationKey y su idioma ya no se pueden cambiar, y vuelven a ser los publicados.`);
+}
+
+/** With GitHub connected, finds out if the draft just opened is already published. */
+async function followMerged() {
+  if (!isConnected() || !published) return;
+  const turn = postTurn;
+  const sent = published;
+  try {
+    const merged = await findMerged(client(), sent);
+    if (merged && turn === postTurn && published === sent) onMerged(merged);
+  } catch {
+    // Offline or no access: it is looked at again when checking.
+  }
 }
 
 const publishButton = byId('publish');
@@ -351,6 +473,7 @@ const publishPanel = createPublishPanel(document, {
   beforeCheck: async () => {
     await saver.flush();
   },
+  onMerged,
   setStatus,
   onPublished(id, sent) {
     // The draft remembers what was sent: the next time, that is what may be
@@ -506,7 +629,9 @@ window.addEventListener('beforeunload', (event) => {
 // The start page lists the drafts, if there are any.
 listDrafts()
   .then((drafts) => {
-    if (drafts.length) void showDrafts();
+    if (!drafts.length) return;
+    void showDrafts();
+    protectDrafts();
   })
   .catch(() => {
     // Without IndexedDB (a private window in some browsers) the editor still works, without drafts.

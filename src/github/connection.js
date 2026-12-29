@@ -4,9 +4,10 @@
  * token.
  *
  * The token lives in memory. If the user asks, it is also kept in
- * sessionStorage, so reloading the tab does not ask for it again; it goes
- * away when the tab is closed. Never in localStorage: it would stay on disk
- * and be readable by any page of this origin for good.
+ * sessionStorage, so reloading the tab does not ask for it again. The page
+ * loses it when the tab is closed, but the browser may have written it to
+ * disk: Chrome does, unencrypted, in its profile, and it can still be there
+ * later. Never in localStorage: any page of this origin could read it for good.
  */
 
 import { createGitHubClient, GitHubError } from './client.js';
