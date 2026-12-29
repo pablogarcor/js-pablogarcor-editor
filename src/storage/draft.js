@@ -9,7 +9,7 @@
  * The undo history is not kept.
  */
 
-import { metaOf } from '../hugo/post.js';
+import { metaOf, updateMeta } from '../hugo/post.js';
 import { parseMarkdown } from '../markdown/parse.js';
 import { serializeMarkdown } from '../markdown/serialize.js';
 
@@ -37,6 +37,18 @@ import { serializeMarkdown } from '../markdown/serialize.js';
  *   earlier: other pull requests of this post that were still open then
  *   (its slug or language changed)
  * @typedef {Omit<Draft, 'updatedAt' | 'title' | 'markdown'> & { doc: Doc }} Session
+ * @typedef {{
+ *   number: number,
+ *   path: string,
+ *   lang: string,
+ *   slug: string,
+ *   translationKey: string,
+ *   source: string | null,
+ *   images: string[],
+ * }} Merged
+ *   the post of a draft whose pull request is merged, as it was sent;
+ *   source: the file in main, null if it is not the one that was sent;
+ *   images: the names of the images sent that main has, unchanged
  */
 
 /**
@@ -87,6 +99,48 @@ export function publishState(draft) {
  */
 export function canForget(draft, pullRequest) {
   return pullRequest.merged && publishState(draft) === 'published';
+}
+
+/**
+ * What changes in a session once its pull request is merged: the post is
+ * public, so its slug, translationKey and language are the ones sent, and
+ * stay. If main has what was sent, that file is the new original: what is
+ * published next is only what was written after sending it. If main has
+ * something else, the original does not change and checkPublish explains it.
+ * @param {Pick<Session, 'doc' | 'lang' | 'opened' | 'publishedSlug' | 'images'>} session
+ * @param {Merged} merged
+ * @returns {{
+ *   lang: string,
+ *   opened: Session['opened'],
+ *   publishedSlug: string,
+ *   images: DraftImage[],
+ *   fix: (doc: Doc) => Doc,
+ *   restored: boolean,
+ * } | null} null if the session already knows.
+ *   fix: puts the published values in a version of the document (every one of
+ *   the undo history needs it); restored: the slug, translationKey or
+ *   language had been changed after sending it
+ */
+export function adoptMerged({ doc, lang, opened, publishedSlug, images }, merged) {
+  const { source, slug, translationKey } = merged;
+  const meta = metaOf(doc);
+  const restored = meta.slug !== slug || meta.translationKey !== translationKey || lang !== merged.lang;
+  if (!restored && publishedSlug === slug && (source === null || opened?.source === source)) return null;
+
+  /** @type {Record<string, any>} */
+  const values = { slug, translationKey };
+  // Publishing an edit adds lastmod to the file, not to the draft.
+  const lastmod = source === null ? undefined : metaOf(parseMarkdown(source)).lastmod;
+  if (lastmod !== undefined) values.lastmod = lastmod;
+  const inMain = new Set(source === null ? [] : merged.images);
+  return {
+    lang: merged.lang,
+    opened: source === null ? opened : { name: merged.path.replace(/^.*\//, ''), source },
+    publishedSlug: slug,
+    images: images.map((img) => (img.isNew && inMain.has(img.name) ? { ...img, isNew: false } : img)),
+    fix: (version) => updateMeta(version, values),
+    restored,
+  };
 }
 
 /**
