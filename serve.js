@@ -17,6 +17,7 @@
  */
 
 import { createServer } from 'node:http';
+import { realpathSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,9 +100,24 @@ export function createEditorServer({ root = dirname(fileURLToPath(import.meta.ur
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+/** Whether this file is what `node` was asked to run, also through a symbolic link. */
+function isMain() {
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   const port = Number(process.env.PORT ?? 8000);
-  createEditorServer().listen(port, '127.0.0.1', () => {
+  const server = createEditorServer();
+  server.on('error', (/** @type {NodeJS.ErrnoException} */ err) => {
+    if (err.code !== 'EADDRINUSE') throw err;
+    console.error(`El puerto ${port} ya está en uso: puede que el editor ya esté abierto en http://localhost:${port}; si no, elige otro puerto con PORT=${port + 1} node serve.js`);
+    process.exitCode = 1;
+  });
+  server.listen(port, '127.0.0.1', () => {
     console.log(`Editor en http://localhost:${port}`);
   });
 }

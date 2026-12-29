@@ -41,10 +41,10 @@ test('publishing again leaves only the files of the last version', async () => {
 
   // Every step: what changes, what must be deleted, what must be left.
   const steps = [
-    ['first image', { images: { 'n.webp': 'A' } }, [`${DAY}/28/n.md`], [`${DAY}/28/index.md`, `${DAY}/28/n.webp`]],
-    ['another image', { images: { 'n-2.webp': 'B' } }, [`${DAY}/28/n.webp`], [`${DAY}/28/index.md`, `${DAY}/28/n-2.webp`]],
-    ['another date', { day: '30', images: { 'n-2.webp': 'B' } }, [`${DAY}/28/index.md`, `${DAY}/28/n-2.webp`], [`${DAY}/30/index.md`, `${DAY}/30/n-2.webp`]],
-    ['no images', { day: '30' }, [`${DAY}/30/index.md`, `${DAY}/30/n-2.webp`], [`${DAY}/30/n.md`]],
+    ['first image', { images: { 'n.webp': 'A' } }, [`${DAY}/28/n.md`], [`${DAY}/28/n/index.md`, `${DAY}/28/n/n.webp`]],
+    ['another image', { images: { 'n-2.webp': 'B' } }, [`${DAY}/28/n/n.webp`], [`${DAY}/28/n/index.md`, `${DAY}/28/n/n-2.webp`]],
+    ['another date', { day: '30', images: { 'n-2.webp': 'B' } }, [`${DAY}/28/n/index.md`, `${DAY}/28/n/n-2.webp`], [`${DAY}/30/n/index.md`, `${DAY}/30/n/n-2.webp`]],
+    ['no images', { day: '30' }, [`${DAY}/30/n/index.md`, `${DAY}/30/n/n-2.webp`], [`${DAY}/30/n.md`]],
   ];
   for (const [name, change, deletes, left] of steps) {
     const r = await publish(gh, post({ ...change, published }));
@@ -55,6 +55,21 @@ test('publishing again leaves only the files of the last version', async () => {
   }
   assert.equal(gh.pulls.length, 1);
   assert.equal(gh.show('post/es/n')['config.toml'], 'x', 'the rest of the repository stays');
+});
+
+test('two posts of the same day in two open pull requests are both published', async () => {
+  for (const [first, second] of [[{ 'a.webp': 'A' }, {}], [{}, { 'b.webp': 'B' }], [{ 'a.webp': 'A' }, { 'b.webp': 'B' }], [{}, {}]]) {
+    const gh = fakeGitHub({ files: MAIN });
+    await publish(gh, post({ slug: 'a', images: first }));
+    await publish(gh, post({ slug: 'b', images: second })); // main does not have the first one yet
+    const merged = [...added(gh, 'post/es/a'), ...added(gh, 'post/es/b')];
+    assert.equal(new Set(merged).size, merged.length, 'no file in both');
+    const bundles = merged.filter((p) => p.endsWith('/index.md')).map((p) => p.replace('index.md', ''));
+    // Hugo does not publish a loose .md in the folder of an index.md.
+    for (const path of merged.filter((p) => p.endsWith('.md') && !p.endsWith('/index.md'))) {
+      assert.ok(!bundles.some((dir) => path.startsWith(dir)), `${path} is hidden by ${bundles}`);
+    }
+  }
 });
 
 test('checking writes nothing', async () => {
@@ -107,9 +122,9 @@ test('what was sent to another PR does not count', async () => {
 test('a file that reached main by another way is not deleted', async () => {
   const gh = fakeGitHub({ files: MAIN });
   const { published } = await publish(gh, post({ images: { 'n.webp': 'A' } }));
-  gh.commitByHand('main', { [`${DAY}/28/n.webp`]: 'A' });
+  gh.commitByHand('main', { [`${DAY}/28/n/n.webp`]: 'A' });
   const { checked } = await checkPublish(gh.client, post({ day: '30', published }));
-  assert.deepEqual(checked.deletes, [`${DAY}/28/index.md`]);
+  assert.deepEqual(checked.deletes, [`${DAY}/28/n/index.md`]);
 });
 
 test('changes made by hand in the branch: a warning before overwriting them', async () => {
@@ -274,11 +289,11 @@ test('a new post edited after its merge: a change of the same post, in another P
   const r = await send(gh, s);
   assert.deepEqual(r.warnings, []);
   assert.match(r.checked.plan.message, /update post/);
-  assert.deepEqual(r.checked.plan.files.map((f) => f.path), [`${DAY}/28/index.md`], 'the image is not sent again');
+  assert.deepEqual(r.checked.plan.files.map((f) => f.path), [`${DAY}/28/n/index.md`], 'the image is not sent again');
   assert.equal(s.published.number, 2);
   const branch = s.published.branch;
   assert.deepEqual(gh.commits[gh.branches[branch]].parents, [gh.branches.main]);
-  assert.deepEqual(diff(gh, branch), { [`${DAY}/28/index.md`]: ['-Hola.', `+lastmod: ${today()}`, '+Hola otra vez.'] });
+  assert.deepEqual(diff(gh, branch), { [`${DAY}/28/n/index.md`]: ['-Hola.', `+lastmod: ${today()}`, '+Hola otra vez.'] });
 
   // The second PR goes on from the stored draft, and after its merge comes a third.
   const back = fromDraft(structuredClone(toDraft(s)));
@@ -288,7 +303,7 @@ test('a new post edited after its merge: a change of the same post, in another P
   replace(back, 'de nuevo', 'por fin');
   await send(gh, back);
   assert.equal(back.published.number, 3);
-  assert.deepEqual(diff(gh, back.published.branch), { [`${DAY}/28/index.md`]: ['-Hola de nuevo.', '+Hola por fin.'] });
+  assert.deepEqual(diff(gh, back.published.branch), { [`${DAY}/28/n/index.md`]: ['-Hola de nuevo.', '+Hola por fin.'] });
 });
 
 test('an opened post, merged and edited again, is published without opening it again', async () => {
@@ -311,7 +326,7 @@ test('an image added after the merge is sent; one already in main is not', async
   replace(s, 'Hola.', 'Hola.\n\n![Otra](n-2.webp)');
   s.images.push({ name: 'n-2.webp', blob: new Blob(['B']), isNew: true });
   const r = await send(gh, s);
-  assert.deepEqual(r.checked.plan.files.map((f) => f.path), [`${DAY}/28/index.md`, `${DAY}/28/n-2.webp`]);
+  assert.deepEqual(r.checked.plan.files.map((f) => f.path), [`${DAY}/28/n/index.md`, `${DAY}/28/n/n-2.webp`]);
 });
 
 test('merged and not edited since: nothing to publish', async () => {

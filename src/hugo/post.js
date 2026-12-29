@@ -5,7 +5,8 @@
  *
  * Conventions (from the blog repo, Hugo with permalinks blog = "/:slug/"):
  *  - posts live in content/{en,es}/blog/yyyy/mm/dd/
- *  - a post with images is a leaf bundle: dd/index.md + dd/*.webp
+ *  - a post with images is a leaf bundle: dd/<slug>/index.md + its .webp
+ *    (older ones: dd/index.md)
  *  - a post without images may be a single file: dd/<slug>.md
  *  - "#narrow" at the end of an image path (photo.webp#narrow) shows it
  *    centred and narrower: portrait photos, phone screenshots. It is not part
@@ -19,7 +20,7 @@
 
 import { createDocument } from '../model/document.js';
 import { fieldsOf, parseFrontMatter, setField, splitFrontMatter } from '../markdown/frontmatter.js';
-import { serializeMarkdown } from '../markdown/serialize.js';
+import { checkBlock, findUnreadable, serializeMarkdown } from '../markdown/serialize.js';
 
 /**
  * @typedef {import('../model/document.js').Doc} Doc
@@ -166,11 +167,12 @@ export function isPostPath(path) {
  * Where a new post goes. Hugo turns a folder with index.md into a leaf
  * bundle and treats any other .md inside it as a resource (it would never
  * be published), and the other way round: an index.md added next to a
- * single-file post would swallow it. When the day folder is taken, the post
- * goes one level deeper (dd/<slug>/index.md): the URL comes from the slug,
- * so the extra folder is invisible.
+ * single-file post would swallow it. So a post with images always gets its
+ * own folder (dd/<slug>/index.md), even on an empty day: another post of that
+ * day may be waiting in a pull request, which main does not show. The URL
+ * comes from the slug, so the extra folder is invisible.
  * @param {{ lang: string, date: string, slug: string, bundle: boolean, existingPaths: string[] }} opts
- * @returns {{ path: string, dir: string, bundle: boolean, nested: boolean }}
+ * @returns {{ path: string, dir: string, bundle: boolean }}
  */
 export function postLocation({ lang, date, slug, bundle, existingPaths }) {
   if (!DATE.test(date)) throw new Error(`Fecha no válida: ${date}`);
@@ -178,20 +180,14 @@ export function postLocation({ lang, date, slug, bundle, existingPaths }) {
   const day = `content/${lang}/blog/${y}/${mo}/${d}`;
   const inDay = existingPaths.filter((p) => p.startsWith(`${day}/`)).map((p) => p.slice(day.length + 1));
   const dayIsBundle = inDay.includes('index.md');
-  const dayHasPages = inDay.some((p) => !p.includes('/') && p.endsWith('.md') && p !== 'index.md');
   const nestedDir = `${day}/${slug}`;
-  const nested = () => {
+  if (bundle || dayIsBundle) {
     if (existingPaths.some((p) => p.startsWith(`${nestedDir}/`))) throw new Error(`Ya existe ${nestedDir}/`);
-    return { path: `${nestedDir}/index.md`, dir: nestedDir, bundle: true, nested: true };
-  };
-  if (bundle) {
-    if (!dayIsBundle && !dayHasPages) return { path: `${day}/index.md`, dir: day, bundle: true, nested: false };
-    return nested();
+    return { path: `${nestedDir}/index.md`, dir: nestedDir, bundle: true };
   }
-  if (dayIsBundle) return nested();
   const single = `${day}/${slug}.md`;
   if (existingPaths.includes(single)) throw new Error(`Ya existe ${single}`);
-  return { path: single, dir: day, bundle: false, nested: false };
+  return { path: single, dir: day, bundle: false };
 }
 
 /**
@@ -273,6 +269,24 @@ export function referencedImages(doc) {
 }
 
 /**
+ * Shortcodes written as text or code. Hugo runs them wherever they are, also
+ * inside a code block, and the build fails if they do not exist or are not
+ * closed. Written as a comment (a slash and an asterisk inside the braces),
+ * Hugo shows them as they are. Blocks kept as source are not checked: a
+ * shortcode is meant to run there.
+ * @param {Doc} doc
+ * @returns {string[]} as they will be written, cut if they are long
+ */
+export function liveShortcodes(doc) {
+  const found = doc.blocks.flatMap((b) => {
+    if (b.type === 'raw') return [];
+    const md = (b.raw ?? checkBlock(b).markdown).replace(/\{\{([<%])\/\*[\s\S]*?\*\/[>%]\}\}/g, '');
+    return md.match(/\{\{[<%](?:[^\n]*?[>%]\}\}|[^\n]{0,40})/g) ?? [];
+  });
+  return [...new Set(found)];
+}
+
+/**
  * Checks a post before publishing.
  * @param {Doc} doc
  * @param {{ images?: string[], publishedSlug?: string }} [opts]
@@ -297,6 +311,14 @@ export function validatePost(doc, { images = [], publishedSlug } = {}) {
   else if (description.length > 160) warnings.push(`La descripción tiene ${description.length} caracteres; los buscadores suelen cortar hacia los 160.`);
   // The editor always keeps one paragraph to type in: empty paragraphs are not content.
   if (doc.blocks.every((b) => b.type === 'paragraph' && b.runs.length === 0)) errors.push('El post está vacío.');
+
+  for (const code of liveShortcodes(doc)) {
+    const closed = /^\{\{([<%])\s*(.*?)\s*[>%]\}\}$/.exec(code);
+    const fix = closed
+      ? `Para que se lea tal cual, escríbelo así: {{${closed[1]}/* ${closed[2]} */${closed[1] === '<' ? '>' : '%'}}}`
+      : `Para que se lea tal cual, separa las llaves: {{ ${code[2]}`;
+    warnings.push(`Hugo tratará "${code}" como un shortcode, aunque sea texto o código: lo ejecutará o, si no existe o no está cerrado, no podrá construir la web. ${fix}`);
+  }
 
   const available = new Set(images);
   for (const img of referencedImages(doc)) {
@@ -330,7 +352,7 @@ export function planPublish({ doc, lang, existingPaths, path, images = [], lastm
   const meta = metaOf(finalDoc);
   const needsBundle = images.length > 0 || referencedImages(finalDoc).length > 0;
   const location = isUpdate
-    ? { path, dir: path.replace(/\/[^/]+$/, ''), bundle: /\/index\.md$/.test(path), nested: false }
+    ? { path, dir: path.replace(/\/[^/]+$/, ''), bundle: /\/index\.md$/.test(path) }
     : postLocation({ lang, date: meta.date, slug: meta.slug, bundle: needsBundle, existingPaths });
   if (needsBundle && !location.bundle) {
     throw new Error(`${location.path} es un post de un solo fichero: para añadirle imágenes hay que convertirlo en bundle (carpeta con index.md).`);
@@ -343,12 +365,14 @@ export function planPublish({ doc, lang, existingPaths, path, images = [], lastm
         : `Las imágenes nuevas ${overwritten.join(', ')} se llaman igual que ficheros que ya están en main (${location.dir}/) y los sobrescribirían. Quítalas del post y vuelve a añadirlas: recibirán otros nombres.`,
     );
   }
+  const markdown = serializeMarkdown(finalDoc);
   /** @type {{ path: string, content: string | Uint8Array }[]} */
-  const files = [{ path: location.path, content: serializeMarkdown(finalDoc) }];
+  const files = [{ path: location.path, content: markdown }];
   for (const img of images) files.push({ path: `${location.dir}/${img.name}`, content: img.bytes });
   return {
     doc: finalDoc,
     path: location.path,
+    markdown,
     files,
     branch: `post/${lang}/${meta.slug}`,
     message: `content: ${isUpdate ? 'update' : 'add'} post "${meta.title}"`,
@@ -357,6 +381,15 @@ export function planPublish({ doc, lang, existingPaths, path, images = [], lastm
       body: [`Post: \`${location.path}\``, `URL: /${lang === 'en' ? '' : `${lang}/`}${meta.slug}/`].join('\n'),
     },
   };
+}
+
+/** @param {Block} block the first one that is not read back as the editor shows it */
+function unreadableWarning(block) {
+  const line = (block.type === 'raw' ? block.source : (block.raw ?? checkBlock(block).markdown)).trim().split('\n')[0];
+  const start = line.length > 60 ? `${line.slice(0, 60)}…` : line;
+  return block.type === 'raw'
+    ? `El bloque de Markdown sin editar que empieza por "${start}" parece mal cerrado (por ejemplo, un comentario sin "-->"): la web no mostrará lo que viene detrás como lo muestra el editor.`
+    : `El bloque que empieza por "${start}" no se leerá en la web como lo muestra el editor. Revísalo, junto con el anterior y el siguiente, en el panel Markdown.`;
 }
 
 /**
@@ -423,6 +456,8 @@ export function preparePublish({ doc, lang, original, images, repo, today = toda
   if (errors.length) return { ...fail(), lang: postLang, path: path ?? null, translationOf: identity.translationOf };
   try {
     const plan = planPublish({ doc, lang: postLang, existingPaths: repo.paths, path, images: upload, lastmod: path ? today : undefined });
+    const changed = findUnreadable(plan.doc, plan.markdown);
+    if (changed) warnings.push(unreadableWarning(changed));
     return { errors, warnings, lang: postLang, path: plan.path, plan, translationOf: identity.translationOf };
   } catch (err) {
     errors.push(err instanceof Error ? err.message : String(err));

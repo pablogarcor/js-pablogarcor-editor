@@ -27,7 +27,7 @@ test('a new post has the blog front matter, in the blog order', () => {
 
 test('where a new post goes', () => {
   const base = { lang: 'en', date: '2026-11-03', slug: 'my-post' };
-  assert.equal(postLocation({ ...base, bundle: true, existingPaths: [] }).path, 'content/en/blog/2026/11/03/index.md');
+  assert.equal(postLocation({ ...base, bundle: true, existingPaths: [] }).path, 'content/en/blog/2026/11/03/my-post/index.md');
   assert.equal(postLocation({ ...base, bundle: false, existingPaths: [] }).path, 'content/en/blog/2026/11/03/my-post.md');
 });
 
@@ -68,10 +68,36 @@ test('publish plan for a new post with an image', () => {
   let doc = newPost({ lang: 'en', title: 'Fixing things', date: '2026-11-03', tags: ['DIY'], description: 'How.' });
   doc = insertBlock(doc, 0, blocks.image({ src: 'broken-part.webp', alt: 'The broken part' }));
   const plan = planPublish({ doc, lang: 'en', existingPaths: [], images: [{ name: 'broken-part.webp', bytes: new Uint8Array([1, 2, 3]) }] });
-  assert.equal(plan.path, 'content/en/blog/2026/11/03/index.md');
-  assert.deepEqual(plan.files.map((f) => f.path), ['content/en/blog/2026/11/03/index.md', 'content/en/blog/2026/11/03/broken-part.webp']);
+  assert.equal(plan.path, 'content/en/blog/2026/11/03/fixing-things/index.md');
+  assert.deepEqual(plan.files.map((f) => f.path), ['content/en/blog/2026/11/03/fixing-things/index.md', 'content/en/blog/2026/11/03/fixing-things/broken-part.webp']);
   assert.equal(plan.branch, 'post/en/fixing-things');
   assert.equal(plan.message, 'content: add post "Fixing things"');
+});
+
+test('a shortcode written as text or code is reported', () => {
+  const base = newPost({ lang: 'es', title: 'T', date: '2026-11-05', tags: ['a'], description: 'd' });
+  const warnings = (block) => validatePost(insertBlock(base, 0, block)).warnings;
+  const live = [
+    [blocks.paragraph([text('Usa {{< foo >}} aquí.')]), '{{</* foo */>}}'],
+    [blocks.paragraph([text('Usa '), text('{{% foo %}}', { code: true })]), '{{%/* foo */%}}'],
+    [blocks.code('md', 'a\n{{< foo "x" >}}\nb'), '{{</* foo "x" */>}}'],
+    [blocks.list({ items: [[text('uno')], [text('dos {{< foo >}}')]] }), '{{</* foo */>}}'],
+    [blocks.code('', 'sin cerrar {{< foo'), '{{ <'],
+  ];
+  for (const [block, fix] of live) {
+    const found = warnings(block);
+    assert.equal(found.length, 1, JSON.stringify(block));
+    assert.match(found[0], /como un shortcode/);
+    assert.ok(found[0].endsWith(fix), found[0]);
+  }
+  const harmless = [
+    blocks.code('md', '{{</* foo */>}} y {{%/* foo */%}}'),
+    blocks.paragraph([text('{{< foo >}}')]), // alone in a paragraph, the serializer already escapes it
+    blocks.image({ src: 'https://x.y/a.webp', alt: 'a {{< foo >}}' }), // so does it in an alt text
+    blocks.paragraph([text('Llaves {{ .Title }} de plantilla')]),
+    blocks.raw('{{< foo >}}'), // Markdown source: meant to run
+  ];
+  for (const block of harmless) assert.deepEqual(warnings(block), [], JSON.stringify(block));
 });
 
 test('publish plan for an edit can stamp lastmod', () => {

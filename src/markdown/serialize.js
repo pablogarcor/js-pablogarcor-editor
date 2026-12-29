@@ -17,7 +17,8 @@
 import { normalizeRuns, text as textRun } from '../model/inline.js';
 import { expelWhitespace, serializeInline } from './inline.js';
 import { serializeFrontMatter } from './frontmatter.js';
-import { HTML_BLOCKS, parseBody } from './parse.js';
+import { touch } from '../model/document.js';
+import { HTML_BLOCKS, itemStart, parseBody, parseMarkdown } from './parse.js';
 
 /**
  * @typedef {import('../model/document.js').Block} Block
@@ -46,12 +47,9 @@ export function serializeMarkdown(doc, { canonical = false } = {}) {
   let out = doc.frontMatter ? serializeFrontMatter(doc.frontMatter, { canonical }) : '';
   /** @type {Block | null} */
   let prev = null;
-  for (const original of doc.blocks) {
-    let b = original;
-    if (prev && b.type === 'list' && prev.type === 'list' && prev.ordered === b.ordered && prev.marker === b.marker && b.raw === undefined) {
-      // Two lists of the same kind in a row would merge into one: switch marker.
-      b = { ...b, marker: alternateMarker(b) };
-    }
+  for (const [i, original] of doc.blocks.entries()) {
+    /** @type {Block} */
+    const b = original.type === 'list' ? separateList(original, prev, doc.blocks.slice(i + 1).find((next) => !isEmpty(next))) : original;
     const md = !canonical && b.raw !== undefined ? b.raw : renderBlock(b);
     if (md === '') continue;
     out += separator(b, prev, hasFm, canonical);
@@ -63,10 +61,30 @@ export function serializeMarkdown(doc, { canonical = false } = {}) {
   return out;
 }
 
-/** @param {import('../model/document.js').ListBlock} b */
-function alternateMarker(b) {
-  if (b.ordered) return b.marker === '.' ? ')' : '.';
-  return b.marker === '*' ? '-' : '*';
+/**
+ * Two lists of the same kind in a row would be read back as one: the second
+ * gets another marker, even if it was not edited. A list kept as source (a
+ * nested one) cannot change its marker, so the list before it does.
+ * @param {import('../model/document.js').ListBlock} b
+ * @param {Block | null} prev as it was written
+ * @param {Block | undefined} next
+ * @returns {import('../model/document.js').ListBlock}
+ */
+function separateList(b, prev, next) {
+  const taken = [prev, next?.type === 'raw' ? next : null].map((other) => other && listMarker(other, b.ordered));
+  if (!taken.includes(b.marker)) return b;
+  const free = (b.ordered ? ['.', ')'] : ['*', '-', '+']).find((marker) => !taken.includes(marker));
+  return free ? { ...touch(b), marker: free } : b;
+}
+
+/**
+ * The marker of a list of that kind, in the model or kept as source.
+ * @param {Block} block
+ * @param {boolean} ordered
+ */
+function listMarker(block, ordered) {
+  const list = block.type === 'list' ? block : block.type === 'raw' ? itemStart(block.source.split('\n')[0]) : null;
+  return list?.ordered === ordered ? list.marker : null;
 }
 
 /**
@@ -279,7 +297,8 @@ export function semanticBlock(block) {
         ordered: rest.ordered,
         start: rest.ordered ? rest.start : 1,
         marker: rest.marker,
-        loose: rest.loose,
+        // With a single item there is nothing to space out.
+        loose: rest.loose && rest.items.length > 1,
         items: rest.items.map((it) => ({ runs: norm(it.runs) })),
       };
     case 'image':
@@ -321,6 +340,39 @@ function plainWhitespace(runs) {
  */
 export function blocksEqual(a, b) {
   return stableStringify(semanticBlock(a)) === stableStringify(semanticBlock(b));
+}
+
+/**
+ * The first block of the document that its Markdown does not give back, or
+ * null. Each block is verified on its own when it is written; this looks at
+ * the whole file, where an unclosed comment swallows the blocks after it.
+ * @param {Doc} doc
+ * @param {string} markdown the file written from doc
+ * @returns {Block | null}
+ */
+export function findUnreadable(doc, markdown) {
+  // A paragraph at the end shows whether the last block is closed.
+  const end = 'x';
+  const read = parseMarkdown(`${markdown}\n\n${end}`).blocks;
+  let i = 0;
+  for (const block of doc.blocks) {
+    if (isEmpty(block)) continue;
+    // Source typed by hand may hold several blocks, or none.
+    const expected = block.type === 'raw' ? parseBody(block.source).blocks : [block];
+    for (const b of expected) if (!read[i] || !blocksEqual(anyMarker(read[i++]), anyMarker(b))) return block;
+  }
+  const last = read[i];
+  const closed = i === read.length - 1 && last.type === 'paragraph' && last.raw === end;
+  return closed ? null : (doc.blocks.filter((b) => !isEmpty(b)).pop() ?? null);
+}
+
+/**
+ * The marker of a list may change when it is written (separateList).
+ * @param {Block} block
+ * @returns {Block}
+ */
+function anyMarker(block) {
+  return block.type === 'list' ? { ...block, marker: '' } : block;
 }
 
 /** @param {unknown} value @returns {string} */
