@@ -164,7 +164,7 @@ export async function publishFiles(client, { target, base = 'main', files, delet
  * @param {string} commitSha
  * @returns {Promise<Record<string, string>>}
  */
-async function listFiles(client, commitSha) {
+export async function listFiles(client, commitSha) {
   const commit = await client.getCommit(commitSha);
   const tree = await client.getTree(commit.tree.sha);
   if (tree.truncated) throw new Error('The repository tree is too large to list in one request.');

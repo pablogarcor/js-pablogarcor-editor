@@ -5,15 +5,16 @@
  * DOM, so the Node tests cover it with a fake GitHub.
  */
 
-import { preparePublish } from '../hugo/post.js';
+import { isPostPath, postRef, preparePublish } from '../hugo/post.js';
 import { serializeMarkdown } from '../markdown/serialize.js';
-import { blobSha, findTarget, loadPosts, planUpdate, publishFiles } from '../github/publish.js';
+import { blobSha, findTarget, listFiles, loadPosts, planUpdate, publishFiles } from '../github/publish.js';
 
 /**
  * @typedef {import('../model/document.js').Doc} Doc
  * @typedef {import('../github/client.js').GitHubClient} GitHubClient
  * @typedef {import('../storage/draft.js').Published} Published
  * @typedef {import('../storage/draft.js').SentTo} SentTo
+ * @typedef {import('../storage/draft.js').Merged} Merged
  * @typedef {{
  *   draftId: string | null,
  *   doc: Doc,
@@ -56,13 +57,50 @@ export function sameInput(a, b) {
 }
 
 /**
+ * Whether the pull request a post was last sent to is merged, and whether
+ * main still has the post as it was sent. The session has to adopt the answer
+ * (adoptMerged in storage/draft.js) before the post is checked. Writes nothing.
+ * @param {GitHubClient} client
+ * @param {Published | null} published
+ * @returns {Promise<Merged | null>} null if it is not merged, or if the draft
+ *   is from an older version, which did not note what it sent
+ */
+export async function findMerged(client, published) {
+  const sent = published?.files?.find((f) => isPostPath(f.path));
+  const ref = published && sent ? postRef(sent.path, published.markdown) : null;
+  if (!published?.files || !sent || !ref) return null;
+  const pr = await client.getPullRequest(published.number);
+  if (!pr?.merged) return null;
+  const head = await client.getBranchRef('main');
+  if (!head) throw new Error('Branch main not found');
+  const main = new Map(Object.entries(await listFiles(client, head.object.sha)));
+  const dir = sent.path.replace(/[^/]+$/, '');
+  return {
+    number: published.number,
+    path: sent.path,
+    lang: ref.lang,
+    slug: ref.slug,
+    translationKey: ref.translationKey,
+    source: main.get(sent.path) === sent.sha ? await client.getFileText(sent.path, head.object.sha) : null,
+    images: published.files.filter((f) => f !== sent && main.get(f.path) === f.sha).map((f) => f.path.slice(dir.length)),
+  };
+}
+
+/**
  * Checks a post. Writes nothing.
  * @param {GitHubClient} client
  * @param {PublishInput} input
+ * @param {Merged | null} [merged] what findMerged said, already adopted in input
  * @returns {Promise<{ errors: string[], warnings: string[], checked: Checked | null }>}
  */
-export async function checkPublish(client, input) {
+export async function checkPublish(client, input, merged = null) {
   const repo = await loadPosts(client);
+  if (merged && merged.source === null && !repo.posts.some((p) => p.source === input.original)) {
+    const what = repo.paths.includes(merged.path)
+      ? `${merged.path} ha cambiado en main y ya no es lo que envió este borrador. No se sobrescribe: actualiza tu copia del blog (git pull), abre ese fichero con «Abrir post…» y pasa a él los cambios que te falten.`
+      : `${merged.path} ya no está en main: se ha movido o borrado. Si se ha movido, actualiza tu copia del blog (git pull), ábrelo con «Abrir post…» y pasa a él los cambios que te falten. Si se ha borrado, crea un post nuevo.`;
+    return { errors: [`El PR #${merged.number} de este post está mergeado, pero ${what} Este borrador se conserva.`], warnings: [], checked: null };
+  }
   const images = await Promise.all(input.images.map(async (i) => ({ name: i.name, bytes: new Uint8Array(await i.blob.arrayBuffer()) })));
   const { errors, warnings, plan } = preparePublish({ doc: input.doc, lang: input.lang, original: input.original, images, repo });
   if (!plan) return { errors, warnings, checked: null };

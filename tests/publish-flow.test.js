@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseMarkdown } from '../src/markdown/parse.js';
-import { checkPublish, sameInput, sendPublish } from '../src/editor/publish-flow.js';
-import { fromDraft, toDraft } from '../src/storage/draft.js';
+import { checkPublish, findMerged, sameInput, sendPublish } from '../src/editor/publish-flow.js';
+import { serializeMarkdown } from '../src/markdown/serialize.js';
+import { metaOf, updateMeta } from '../src/hugo/post.js';
+import { adoptMerged, fromDraft, toDraft } from '../src/storage/draft.js';
 import { fakeGitHub } from './fake-github.js';
 
 const DAY = 'content/es/blog/2026/11';
@@ -197,4 +199,194 @@ test('changing the language, the images or the post asks for another check', () 
   assert.equal(sameInput(input, { ...same(), doc: post().doc }), false);
   assert.equal(sameInput(input, { ...same(), draftId: 'd2' }), false);
   assert.equal(sameInput(input, { ...same(), published: { number: 1 } }), false);
+});
+
+// After the merge
+
+const OLD = 'content/es/blog/2026/01/02/viejo.md';
+
+/** A draft as the page keeps it: the same session through every step. */
+function session({ original = null, images = {} } = {}) {
+  const { doc, lang } = post({ images });
+  return {
+    id: 'd1',
+    doc: original === null ? doc : parseMarkdown(original),
+    lang,
+    opened: original === null ? null : { name: 'viejo.md', source: original },
+    publishedSlug: original === null ? null : 'viejo',
+    follow: {},
+    images: Object.entries(images).map(([name, content]) => ({ name, blob: new Blob([content]), isNew: true })),
+    published: null,
+  };
+}
+
+const replace = (s, from, to) => {
+  const markdown = serializeMarkdown(s.doc);
+  assert.ok(markdown.includes(from));
+  s.doc = parseMarkdown(markdown.replace(from, to));
+};
+
+/** "Comprobar", as the panel and the page do it. */
+async function check(gh, s) {
+  const merged = await findMerged(gh.client, s.published);
+  const next = merged && adoptMerged(s, merged);
+  if (next) Object.assign(s, { doc: next.fix(s.doc), lang: next.lang, opened: next.opened, publishedSlug: next.publishedSlug, images: next.images });
+  const input = { draftId: s.id, doc: s.doc, lang: s.lang, original: s.opened?.source ?? null, images: s.images.filter((i) => i.isNew), published: s.published };
+  return { ...(await checkPublish(gh.client, input, merged)), next };
+}
+
+async function send(gh, s) {
+  const r = await check(gh, s);
+  assert.deepEqual(r.errors, []);
+  s.published = (await sendPublish(gh.client, r.checked)).published;
+  return r;
+}
+
+/** Merges a pull request: main gets what its branch changed. */
+function merge(gh, number) {
+  const pr = gh.pulls[number - 1];
+  const main = gh.show('main');
+  gh.commitByHand('main', Object.fromEntries(Object.entries(gh.show(pr.head)).filter(([p, text]) => main[p] !== text)));
+  Object.assign(pr, { state: 'closed', merged: true });
+}
+
+/** Lines that a branch adds to and removes from main, by file. */
+function diff(gh, branch) {
+  const [before, after] = [gh.show('main'), gh.show(branch)];
+  const out = {};
+  for (const path of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (before[path] === after[path]) continue;
+    const [a, b] = [before[path], after[path]].map((t) => (t ?? '').split('\n'));
+    out[path] = [...a.filter((l) => !b.includes(l)).map((l) => `-${l}`), ...b.filter((l) => !a.includes(l)).map((l) => `+${l}`)];
+  }
+  return out;
+}
+
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+
+test('a new post edited after its merge: a change of the same post, in another PR', async () => {
+  const gh = fakeGitHub({ files: MAIN });
+  const s = session({ images: { 'n.webp': 'A' } });
+  await send(gh, s);
+  replace(s, 'Hola.', 'Hola otra vez.'); // before or after the merge, it was not sent
+  merge(gh, 1);
+
+  const r = await send(gh, s);
+  assert.deepEqual(r.warnings, []);
+  assert.match(r.checked.plan.message, /update post/);
+  assert.deepEqual(r.checked.plan.files.map((f) => f.path), [`${DAY}/28/index.md`], 'the image is not sent again');
+  assert.equal(s.published.number, 2);
+  const branch = s.published.branch;
+  assert.deepEqual(gh.commits[gh.branches[branch]].parents, [gh.branches.main]);
+  assert.deepEqual(diff(gh, branch), { [`${DAY}/28/index.md`]: ['-Hola.', `+lastmod: ${today()}`, '+Hola otra vez.'] });
+
+  // The second PR goes on from the stored draft, and after its merge comes a third.
+  const back = fromDraft(structuredClone(toDraft(s)));
+  replace(back, 'otra vez', 'de nuevo');
+  assert.equal((await send(gh, back)).checked.target.pullRequest.number, 2);
+  merge(gh, 2);
+  replace(back, 'de nuevo', 'por fin');
+  await send(gh, back);
+  assert.equal(back.published.number, 3);
+  assert.deepEqual(diff(gh, back.published.branch), { [`${DAY}/28/index.md`]: ['-Hola de nuevo.', '+Hola por fin.'] });
+});
+
+test('an opened post, merged and edited again, is published without opening it again', async () => {
+  const gh = fakeGitHub({ files: MAIN });
+  const s = session({ original: inMain });
+  replace(s, 'Texto.', 'Uno.\n\nDos.');
+  await send(gh, s);
+  merge(gh, 1);
+  replace(s, 'Dos.', 'Tres.');
+  await send(gh, s);
+  assert.equal(s.published.number, 2);
+  assert.deepEqual(diff(gh, s.published.branch), { [OLD]: ['-Dos.', '+Tres.'] });
+});
+
+test('an image added after the merge is sent; one already in main is not', async () => {
+  const gh = fakeGitHub({ files: MAIN });
+  const s = session({ images: { 'n.webp': 'A' } });
+  await send(gh, s);
+  merge(gh, 1);
+  replace(s, 'Hola.', 'Hola.\n\n![Otra](n-2.webp)');
+  s.images.push({ name: 'n-2.webp', blob: new Blob(['B']), isNew: true });
+  const r = await send(gh, s);
+  assert.deepEqual(r.checked.plan.files.map((f) => f.path), [`${DAY}/28/index.md`, `${DAY}/28/n-2.webp`]);
+});
+
+test('merged and not edited since: nothing to publish', async () => {
+  for (const original of [null, inMain]) {
+    const gh = fakeGitHub({ files: MAIN });
+    const s = session({ original });
+    if (original) replace(s, 'Texto.', 'Uno.');
+    await send(gh, s);
+    merge(gh, 1);
+    const r = await check(gh, s);
+    assert.deepEqual(r.errors, ['No hay cambios que publicar.']);
+    assert.equal(serializeMarkdown(s.doc), s.opened.source);
+    assert.equal((await check(gh, s)).next, null, 'adopted only once');
+  }
+});
+
+test('main no longer has what was sent: not overwritten, and it says what to do', async () => {
+  for (const original of [null, inMain]) {
+    const gh = fakeGitHub({ files: MAIN });
+    const s = session({ original });
+    replace(s, original ? 'Texto.' : 'Hola.', 'Uno.');
+    await send(gh, s);
+    merge(gh, 1);
+    replace(s, 'Uno.', 'Dos.');
+    const opened = s.opened;
+    const path = original ? OLD : `${DAY}/28/n.md`;
+    gh.commitByHand('main', { [path]: gh.show('main')[path].replace('Uno.', 'Uno, corregido.') });
+
+    const writes = () => gh.calls.filter((c) => c.method !== 'GET').length;
+    const before = writes();
+    const r = await check(gh, s);
+    assert.equal(r.checked, null);
+    assert.equal(r.errors.length, 1);
+    assert.match(r.errors[0], /PR #1 .*mergeado.* ha cambiado en main .*No se sobrescribe: .*git pull.*Abrir post…/);
+    assert.ok(r.errors[0].includes(path));
+    assert.equal(writes(), before);
+    assert.equal(s.opened, opened);
+    assert.match(serializeMarkdown(s.doc), /Dos\./, 'the draft keeps the text');
+    assert.equal(s.publishedSlug, original ? 'viejo' : 'n', 'the slug is fixed all the same');
+
+    gh.commitByHand('main', { [path]: null });
+    assert.match((await check(gh, s)).errors[0], /ya no está en main/);
+  }
+});
+
+test('once merged, slug, translationKey and language are the published ones', async () => {
+  const gh = fakeGitHub({ files: MAIN });
+  const s = session();
+  await send(gh, s);
+  s.doc = updateMeta(s.doc, { title: 'Otro', slug: 'otro', translationKey: 'otro' });
+  s.lang = 'en';
+  const open = await check(gh, s);
+  assert.equal(open.next, null, 'not merged: they can change');
+  assert.equal(open.checked.plan.branch, 'post/en/otro');
+
+  merge(gh, 1);
+  const r = await check(gh, s);
+  assert.equal(r.next.restored, true);
+  assert.deepEqual([metaOf(s.doc).title, metaOf(s.doc).slug, metaOf(s.doc).translationKey, s.lang, s.publishedSlug], ['Otro', 'n', 'n', 'es', 'n']);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.checked.plan.path, `${DAY}/28/n.md`);
+
+  s.doc = updateMeta(s.doc, { slug: 'otro' });
+  const { errors } = await checkPublish(gh.client, { draftId: 'd1', doc: s.doc, lang: 'es', original: s.opened.source, images: [], published: s.published });
+  assert.match(errors.join('\n'), /No se puede cambiar el slug de un post publicado \(era "n"\)/);
+});
+
+test('a PR closed without merging, or a draft from an older version, adopts nothing', async () => {
+  const gh = fakeGitHub({ files: MAIN });
+  const s = session();
+  assert.equal(await findMerged(gh.client, null), null);
+  await send(gh, s);
+  gh.pulls[0].state = 'closed';
+  assert.equal(await findMerged(gh.client, s.published), null);
+  gh.pulls[0].merged = true;
+  const { files, ...old } = s.published;
+  assert.equal(await findMerged(gh.client, old), null);
 });
